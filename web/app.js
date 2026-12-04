@@ -111,7 +111,7 @@ const renderEvidence = (model) => {
     const state = el("div", "empty-state");
     state.appendChild(el("div", "ring"));
     state.appendChild(el("p", null, "AWAITING EVIDENCE"));
-    state.appendChild(el("small", null, "从左侧输入只读请求，或点击上方场景标签"));
+    state.appendChild(el("small", null, "先确认范围（如 ps -ef），再按需取指标"));
     box.appendChild(state);
     if (model.unrevealedCount > 0) {
       const ghosts = el("div", "ghost-grid");

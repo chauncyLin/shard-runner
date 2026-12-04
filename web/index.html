@@ -56,6 +56,7 @@
     <main class="layout">
       <section class="hud col">
         <h2><span class="idx">01</span>取证输入</h2>
+        <p class="col-hint">接诊先确认范围（如 <code>ps -ef</code>），再按需取指标。右侧 <code>PLAN SCOPE</code> 只在提交变更计划时填写。</p>
         <h3>KNOWN FACTS</h3>
         <div id="facts" class="facts">
           <div class="empty">AWAITING SESSION</div>
@@ -86,7 +87,7 @@
       <section class="hud col">
         <h2><span class="idx">03</span>计划与复盘</h2>
         <form id="plan-form" class="plan">
-          <label><span>SCOPE</span><textarea name="scope" rows="1" placeholder="合成环境、对象、时间窗与排除项"></textarea></label>
+          <label><span>PLAN SCOPE</span><textarea name="scope" rows="1" placeholder="计划范围：合成环境、对象、时间窗与排除项（提交计划时填）"></textarea></label>
           <label><span>BASELINE</span><textarea name="baseline" rows="1" placeholder="同口径的时长、成功率、资源等"></textarea></label>
           <label><span>CHANGE</span><textarea name="change" rows="1" placeholder="一个有证据支撑的变量"></textarea></label>
           <label><span>VALIDATION</span><textarea name="validation" rows="1" placeholder="成功阈值、观察窗口、正确性检查"></textarea></label>

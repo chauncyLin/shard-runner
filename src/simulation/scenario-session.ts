@@ -42,7 +42,12 @@ export interface SimulationState {
 
 export type SimulationOutcome =
   | Readonly<{ kind: "evidence"; evidence: EvidenceEntry; alreadyRevealed: boolean; panel: EvidencePanel | undefined }>
-  | Readonly<{ kind: "locked"; evidenceId: string; missingEvidenceIds: readonly string[] }>
+  | Readonly<{
+    kind: "locked";
+    evidenceId: string;
+    missingEvidenceIds: readonly string[];
+    missingEvidence: readonly Readonly<{ id: string; aliases: readonly string[] }>[];
+  }>
   | Readonly<{ kind: "rejected"; rule: RejectedOperationRule }>
   | Readonly<{ kind: "plan-incomplete"; missing: readonly PlanField[] }>
   | Readonly<{ kind: "plan-accepted"; result: string }>
@@ -201,13 +206,14 @@ export const submitSimulationInput = (
     );
   }
 
+  const requestHints = variant.evidence.map((evidence) => evidence.aliases[0] ?? evidence.id);
   const candidates = variant.evidence.filter((evidence) => evidence.aliases.some((alias) => aliasMatches(input, alias)));
   if (candidates.length === 0) {
     return turn(
       {
         kind: "unsupported",
-        message: "当前场景没有与该请求匹配的合成证据。请先确认范围，或从可用操作中选择。",
-        suggestions: state.availableOperations,
+        message: "当前变体没有与该请求匹配的合成证据。按下面列出的请求取证，顺序通常是从范围到具体指标。",
+        suggestions: requestHints,
       },
       state,
     );
@@ -225,7 +231,10 @@ export const submitSimulationInput = (
 
   const missingEvidenceIds = evidenceRequires(chosen, state);
   if (missingEvidenceIds.length > 0) {
-    return turn({ kind: "locked", evidenceId: chosen.id, missingEvidenceIds }, state);
+    const missingEvidence = variant.evidence
+      .filter((evidence) => missingEvidenceIds.includes(evidence.id))
+      .map((evidence) => ({ id: evidence.id, aliases: evidence.aliases }));
+    return turn({ kind: "locked", evidenceId: chosen.id, missingEvidenceIds, missingEvidence }, state);
   }
 
   const alreadyRevealed = revealedIds.has(chosen.id);

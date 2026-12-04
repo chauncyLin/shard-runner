@@ -37,8 +37,12 @@ export const renderSimulationOutcome = (outcome: SimulationOutcome): string => {
         outcome.evidence.response,
         ...(outcome.panel === undefined ? [] : ["", renderEvidencePanel(outcome.panel)]),
       ].join("\n");
-    case "locked":
-      return `[未解锁] 证据 ${outcome.evidenceId} 需要先取得：${outcome.missingEvidenceIds.join("、")}。`;
+    case "locked": {
+      const prerequisites = outcome.missingEvidence
+        .map((item) => `「${item.aliases[0] ?? item.id}」（可输入：${item.aliases.slice(0, 2).join(" / ")}）`)
+        .join("；");
+      return `[未解锁] 需要先取得前置证据：${prerequisites}。取得后再重新输入本请求。`;
+    }
     case "rejected":
       return [
         "[已拒绝：安全边界]",
@@ -56,7 +60,7 @@ export const renderSimulationOutcome = (outcome: SimulationOutcome): string => {
     case "unsupported":
       return [
         `[不支持] ${outcome.message}`,
-        `可用操作：${outcome.suggestions.join("、")}`,
+        `可尝试的请求：${outcome.suggestions.join("、")}`,
       ].join("\n");
   }
 };
