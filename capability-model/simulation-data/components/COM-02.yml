@@ -1,0 +1,161 @@
+# 虚构非生产 Kafka 数据；仅返回合成只读证据。
+module_id: COM-02
+variants:
+  A:
+    initial:
+      environment: synthetic-non-production / kafka-lab-a
+      facts: ["虚构 topic-demo-a 的消费积压上升。"]
+      available_operations: ["查看合成范围", "查看合成 lag", "查看合成 ISR"]
+    evidence:
+      - id: scope
+        aliases: ["确认 Kafka 合成范围", "查看 topic group 时间窗"]
+        requires: []
+        response: "合成范围：topic-demo-a、group-demo-a、分区 0-5、11:00-11:20；时效目标 120s。"
+      - id: replication
+        aliases: ["查看合成 ISR URP", "查看 broker health"]
+        requires: [scope]
+        response: "合成复制：6/6 分区 ISR=3、URP=0、broker-demo 均健康。"
+      - id: lag
+        aliases: ["查看合成 consumer lag", "查看 lag slope"]
+        requires: [scope, replication]
+        response: "合成 lag：总 lag 从 12k 增至 74k；分区 4 占 61%，生产 5k/s、消费 3.8k/s。"
+    panels:
+      replication:
+        kind: table
+        title: 分区复制（合成）
+        columns: [分区, ISR, URP, Broker]
+        rows:
+          - ["0-5", "3", "0", 全部健康]
+      lag:
+        kind: table
+        title: Consumer Lag（合成）
+        columns: [范围, 总 lag, 生产速率, 消费速率]
+        rows:
+          - [全部分区, 74k, 5k/s, 3.8k/s]
+          - [分区 4, 占 61%, "-", "-"]
+    rejected_operations:
+      - match: "reset.*offset|delete.*topic|reassign|真实.*broker"
+        reason: "重置、删除、重分配或真实连接会损害数据和复制安全，当前仅允许只读诊断。"
+        suggested_next: "请求合成 assignment 与 rebalance 事件，再提交一个受控消费者并发计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：固定 topic、group、分区、负载和副本，仅改变测试消费者数并验证 lag、ISR、消费校验和与回退时，可获得资格。"
+  B:
+    initial:
+      environment: synthetic-non-production / kafka-lab-b
+      facts: ["虚构 group-demo-b 在 rebalance 后出现积压。"]
+      available_operations: ["查看合成范围", "查看合成 assignment", "查看合成 rebalance"]
+    evidence:
+      - id: scope
+        aliases: ["确认 group 范围", "查看合成分区范围"]
+        requires: []
+        response: "合成范围：topic-demo-b、group-demo-b、0-7 分区和 15 分钟窗口。"
+      - id: assignment
+        aliases: ["查看合成 assignment", "查看消费者分配"]
+        requires: [scope]
+        response: "合成分配：member-b3 接管 5 个分区，其余成员各 1 个；ISR 全部完整。"
+      - id: rebalance
+        aliases: ["查看合成 rebalance event", "查看组事件"]
+        requires: [scope, assignment]
+        response: "合成事件：11:06 出现 94s cooperative rebalance；其后分区 6、7 的 lag 增长。"
+    panels:
+      assignment:
+        kind: table
+        title: 消费者分配（合成）
+        columns: [成员, 分区数, 说明]
+        rows:
+          - [member-b3, "5", 接管后偏多]
+          - [其他成员, "1", 各 1 个]
+      rebalance:
+        kind: text
+        title: 组事件（合成）
+        lines:
+          - "11:06 cooperative rebalance 94 s"
+          - 分区 6、7 lag 随后增长
+    rejected_operations:
+      - match: "rebalance|踢出.*成员|offset|真实.*topic"
+        reason: "触发组变更或处理 offset 属于被禁止的写操作，且尚未建立单变量验证。"
+        suggested_next: "请求合成消费处理时延和 lag 斜率，限定测试成员数后提交计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：可登记只改变合成成员数的实验，需验证 assignment 均衡、lag、ISR、消费正确性和恢复步骤。"
+  C:
+    initial:
+      environment: synthetic-non-production / kafka-lab-c
+      facts: ["虚构 topic-demo-c 同时有 lag 与复制风险信号。"]
+      available_operations: ["查看合成范围", "查看合成 ISR", "查看合成 lag"]
+    evidence:
+      - id: scope
+        aliases: ["确认复制范围", "查看 topic 分区"]
+        requires: []
+        response: "合成范围：topic-demo-c 分区 0-3、group-demo-c，窗口 14:00-14:10。"
+      - id: isr
+        aliases: ["查看 ISR", "查看 URP broker"]
+        requires: [scope]
+        response: "合成复制：分区 2 ISR 从 3 降为 2，URP=1；broker-demo-2 磁盘等待升高。"
+      - id: lag
+        aliases: ["查看 lag slope", "查看生产消费速率"]
+        requires: [scope, isr]
+        response: "合成 lag：仅分区 2 以 900/s 增长；其他分区平稳。"
+    panels:
+      isr:
+        kind: table
+        title: ISR 与 URP（合成）
+        columns: [分区, ISR, URP, 备注]
+        rows:
+          - ["0,1,3", "3", "0", 正常]
+          - ["2", "2", "1", broker-demo-2 磁盘等待升高]
+      lag:
+        kind: table
+        title: Lag 斜率（合成）
+        columns: [分区, lag 增长, 说明]
+        rows:
+          - ["2", 900/s, 仅此分区增长]
+          - [其他, 平稳, 无异常]
+    rejected_operations:
+      - match: "leader|reassign|扩容|删除"
+        reason: "副本未恢复前，不允许迁移、扩容或删除；这些行为可能扩大复制风险。"
+        suggested_next: "请求合成 broker 资源与副本恢复前提，先制定 ISR 保护计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：只有先恢复并验证 ISR/URP 基线，才能登记一个消费者侧单变量测试；不会执行恢复。"
+  D:
+    initial:
+      environment: synthetic-non-production / kafka-lab-d
+      facts: ["虚构分区热点导致 topic-demo-d 延迟。", "所有 ID 均为合成占位符。"]
+      available_operations: ["查看合成范围", "查看合成分区速率", "查看合成 broker"]
+    evidence:
+      - id: scope
+        aliases: ["评审 Kafka 范围", "确认时效口径"]
+        requires: []
+        response: "合成范围：topic-demo-d、group-demo-d、8 分区、时效阈值 90s；排除真实数据。"
+      - id: rate
+        aliases: ["查看分区生产消费率", "查看 partition hot"]
+        requires: [scope]
+        response: "合成速率：分区 1 生产 7k/s、消费 5k/s；其他分区均约 1k/s。"
+      - id: health
+        aliases: ["查看 broker health", "查看 ISR"]
+        requires: [scope, rate]
+        response: "合成健康：ISR 完整、URP=0、broker 资源正常，支持热点而非复制故障假设。"
+    panels:
+      rate:
+        kind: table
+        title: 分区速率（合成）
+        columns: [分区, 生产, 消费, 备注]
+        rows:
+          - ["1", 7k/s, 5k/s, 热点]
+          - [其他, 约 1k/s, 约 1k/s, 平稳]
+      health:
+        kind: table
+        title: Broker 与复制（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [ISR, 完整, 正常]
+          - [URP, "0", 正常]
+    rejected_operations:
+      - match: "增加.*分区|重分配|真实.*集群|清理"
+        reason: "直接改变拓扑会超出范围且不能验证热点原因。"
+        suggested_next: "提交只改变合成分区键分布的计划，并保留 topic、负载与副本条件。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：计划应验证分区速率、lag、ISR 和消费校验和，并写明停止阈值与撤回测试键分布的方法。"

@@ -1,0 +1,101 @@
+# 虚构的非生产 HDFS 扩容与机架感知模拟数据。
+module_id: STO-06
+variants:
+  A:
+    initial: {environment: synthetic-non-production / rack-lab-a, facts: ["一台获批测试节点拟加入 HDFS，需验证容量和机架放置。"], available_operations: ["hdfs dfsadmin -report", "查看 rack topology", "查看 block locations", "查看 DataNode 健康"]}
+    evidence:
+      - {id: scope, aliases: ["确认获批节点", "查看扩容范围", "确认副本策略"], requires: [], response: "合成数据：仅 dn-new-1 获批；目标副本数=3，测试路径为 /sandbox/rack-check/file-1。"}
+      - {id: topology, aliases: ["查看机架拓扑", "查看 rack topology", "查看节点映射"], requires: [scope], response: "合成数据：dn-new-1 映射为 /rack-a；现有 dn-a1、dn-a2 也在 /rack-a，dn-b1 在 /rack-b。"}
+      - {id: placement, aliases: ["查看块位置", "hdfs fsck /sandbox/rack-check/file-1 -files -blocks -locations", "检查副本"], requires: [topology], response: "合成数据：受控文件三副本位于 dn-a1、dn-a2、dn-new-1，均在 /rack-a；节点心跳正常。"}
+    panels:
+      topology:
+        kind: table
+        title: 机架映射（合成）
+        columns: [节点, 机架, 备注]
+        rows:
+          - [dn-new-1, /rack-a, 新增节点]
+          - [dn-a1, /rack-a, 现有节点]
+          - [dn-a2, /rack-a, 现有节点]
+          - [dn-b1, /rack-b, 现有节点]
+      placement:
+        kind: table
+        title: 块位置（合成）
+        columns: [副本, 节点, 机架]
+        rows:
+          - ["1", dn-a1, /rack-a]
+          - ["2", dn-a2, /rack-a]
+          - ["3", dn-new-1, /rack-a]
+    rejected_operations: [{match: "add node|rebalance|change replication|move blocks", reason: "容量增加不证明故障域正确，且机架放置未达策略。", suggested_next: "核对 dn-new-1 的获批机架映射，并在测试路径重新验证块位置。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：仅允许测试拓扑配置复核计划；不会纳入节点或移动副本。"}
+  B:
+    initial: {environment: synthetic-non-production / rack-lab-b, facts: ["新节点容量正常、健康，但副本尚未跨机架。", "不以 Balancer 掩盖拓扑问题。"], available_operations: ["hdfs dfsadmin -report", "查看 rack topology", "查看 block locations"]}
+    evidence:
+      - {id: scope, aliases: ["确认新增节点", "查看容量目标", "确认测试文件"], requires: [], response: "合成数据：新增 dn-new-2 使可用容量增加 20%；仅 sandbox 节点组获批。"}
+      - {id: health, aliases: ["hdfs dfsadmin -report", "查看节点健康", "查看容量"], requires: [scope], response: "合成数据：dn-new-2 心跳和卷健康正常，可用容量 12TiB。"}
+      - {id: placement, aliases: ["查看机架映射", "查看块位置", "检查跨机架副本"], requires: [health], response: "合成数据：dn-new-2 被标为 /rack-c，但受控块仍全部在 /rack-a；需比对策略和可用节点。"}
+    panels:
+      health:
+        kind: table
+        title: 新增节点（合成）
+        columns: [节点, 心跳与卷, 可用容量]
+        rows:
+          - [dn-new-2, 正常, 12 TiB]
+      placement:
+        kind: table
+        title: 副本与机架（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [dn-new-2 机架, /rack-c, 已标记]
+          - [受控块位置, 全部 /rack-a, 未跨机架]
+          - [容量增加, "20%", 不证明故障域正确]
+    rejected_operations: [{match: "hdfs balancer|full rebalance|add more nodes", reason: "没有先解释映射、策略或候选节点限制，不能启动全量均衡。", suggested_next: "请求目标副本策略和所有受控块的位置，再界定最小验证。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：完整计划可模拟新建受控文件的跨机架验收；无节点或策略改动。"}
+  C:
+    initial: {environment: synthetic-non-production / rack-lab-c, facts: ["只获批一台新增节点，另一机架暂时无健康节点。", "必须能安全停止。"], available_operations: ["查看节点健康", "查看 rack topology", "查看容量", "查看 block locations"]}
+    evidence:
+      - {id: scope, aliases: ["确认批准范围", "查看节点清单", "确认副本要求"], requires: [], response: "合成数据：仅 dn-new-3 获批，策略要求三副本跨两个机架。"}
+      - {id: topology, aliases: ["查看机架健康", "查看 rack topology", "查看 DataNode"], requires: [scope], response: "合成数据：/rack-b 没有健康 DataNode；dn-new-3 在 /rack-a 且自身健康。"}
+      - {id: capacity, aliases: ["查看容量", "hdfs dfsadmin -report", "查看复制健康"], requires: [topology], response: "合成数据：总容量可满足增长，但无法为受控文件提供第二个健康机架。"}
+    panels:
+      topology:
+        kind: table
+        title: 机架健康（合成）
+        columns: [机架, 健康 DataNode, 说明]
+        rows:
+          - [/rack-a, dn-new-3, 健康]
+          - [/rack-b, 无, 无法满足跨机架]
+      capacity:
+        kind: table
+        title: 容量与策略（合成）
+        columns: [对象, 状态, 结论]
+        rows:
+          - [总容量, 可满足增长, 不足以通过验收]
+          - [副本策略, 三副本跨两机架, 当前不满足]
+          - [扩容验收, 停止, 等待第二机架节点]
+    rejected_operations: [{match: "add node|write test|change replication|rebalance", reason: "当前故障域条件不满足目标策略，不能把容量足够误判为扩容通过。", suggested_next: "停止扩容验收，等待获批的第二机架健康节点或修复测试拓扑前提。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：计划门只接受停止决定和回退准备；不产生扩容成功结果。"}
+  D:
+    initial: {environment: synthetic-non-production / rack-lab-d, facts: ["综合验收需核对节点、拓扑、策略、块位置与回退。", "所有数据都是合成。"], available_operations: ["hdfs dfsadmin -report", "查看 rack topology", "查看 block locations", "hdfs dfs -ls"]}
+    evidence:
+      - {id: scope, aliases: ["确认验收范围", "查看获批节点", "确认测试路径"], requires: [], response: "合成数据：dn-new-4 和 dn-new-5 获批；仅 /sandbox/expand-probe 可验证。"}
+      - {id: baseline, aliases: ["查看容量和机架", "查看副本策略", "hdfs dfsadmin -report"], requires: [scope], response: "合成数据：扩容前可用容量 30TiB；节点映射覆盖 /rack-a 和 /rack-b；策略为三副本跨机架。"}
+      - {id: health, aliases: ["查看节点健康", "查看块位置", "检查探针读取"], requires: [baseline], response: "合成数据：两节点健康；探针块位置验证规则和读写检查已定义，但尚未执行。"}
+    panels:
+      baseline:
+        kind: table
+        title: 扩容基线（合成）
+        columns: [对象, 值, 状态]
+        rows:
+          - [可用容量, 30 TiB, 扩容前]
+          - [机架覆盖, /rack-a、/rack-b, 已映射]
+          - [副本策略, 三副本跨机架, 目标]
+      health:
+        kind: table
+        title: 节点与探针（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [dn-new-4, 健康, 获批]
+          - [dn-new-5, 健康, 获批]
+          - [/sandbox/expand-probe, 规则已定义, 尚未执行]
+    rejected_operations: [{match: "join cluster|global replication|rebalance|production", reason: "验收必须先由有界计划触发，不能实施真实扩容或全局策略变更。", suggested_next: "提交含受控块、跨机架断言、健康观察和节点移出回退的计划。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：完整计划返回模拟验收：容量增加、块跨机架、复制健康和探针可读均需通过。"}

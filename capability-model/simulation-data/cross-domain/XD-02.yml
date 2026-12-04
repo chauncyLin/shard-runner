@@ -1,0 +1,177 @@
+# 虚构非生产计算与存储数据；别名仅作意图匹配，不执行作业、查询或表操作。
+module_id: XD-02
+variants:
+  A:
+    initial:
+      environment: synthetic-non-production / xd02-lab-a
+      facts: ["合成作业 xd02_etl_r21 读取阶段 P95 从 18s 升至 51s，分区大小均匀。"]
+      available_operations: ["查看合成范围", "查看合成任务分布", "查看合成存储节点"]
+    evidence:
+      - id: scope
+        aliases: ["确认作业合成范围", "查看数据版本与输入"]
+        requires: []
+        response: "合成范围：xd02_etl_r21、输入快照 snap-31、资源规格与基线一致；排除真实表与集群。"
+      - id: tasks
+        aliases: ["查看合成分区与 task 时长", "查看是否倾斜"]
+        requires: [scope]
+        response: "合成任务：分区 P50 480MiB、最大 560MiB；长尾集中在 dn-07/11/12，其他节点 17-21s。"
+      - id: storage
+        aliases: ["查看合成 DataNode 磁盘", "查看 namenode rpc"]
+        requires: [scope, tasks]
+        response: "合成存储：dn-07/11/12 util 88-95%、await 41-63ms；NameNode RPC p99 12ms、文件数周增 6%。"
+    panels:
+      tasks:
+        kind: table
+        title: 合成任务与分区分布
+        columns: ["观测项", "合成取值", "长尾节点", "判读"]
+        rows:
+          - ["分区 P50", "480MiB", "无", "分区均匀，不支持倾斜"]
+          - ["最大分区", "560MiB", "无", "大小差异有限"]
+          - ["读取阶段 P95", "51s", "dn-07 / dn-11 / dn-12", "长尾集中在三节点"]
+          - ["其余节点耗时", "17-21s", "无", "接近原基线"]
+      storage:
+        kind: table
+        title: 合成存储节点磁盘压力
+        columns: ["节点或组件", "util", "await 或 RPC", "判读"]
+        rows:
+          - ["dn-07", "88%", "41ms", "高占用高延迟"]
+          - ["dn-11", "95%", "63ms", "高占用高延迟"]
+          - ["dn-12", "91%", "52ms", "高占用高延迟"]
+          - ["NameNode", "文件数周增 6%", "RPC p99 12ms", "元数据侧未见瓶颈"]
+    rejected_operations:
+      - match: "提交.*作业|扩容.*集群|删除.*分区|真实.*表"
+        reason: "提交、扩容或删除均越过合成只读边界，且分区均匀不支持倾斜结论。"
+        suggested_next: "请求同机其他作业与读取重试计数的合成证据。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：完整计划仅返回测试并发单变量实验资格与预设结果，不执行作业。"
+  B:
+    initial:
+      environment: synthetic-non-production / xd02-lab-b
+      facts: ["合成 Paimon 测试表写入耗时翻倍，查询 P95 上升。"]
+      available_operations: ["查看合成写入阶段", "查看合成表状态", "查看合成集群资源"]
+    evidence:
+      - id: scope
+        aliases: ["确认测试表范围", "查看写入批次"]
+        requires: []
+        response: "合成范围：表 paimon-lab-02 的测试副本、固定写入批次、12:00-13:00 窗口。"
+      - id: table
+        aliases: ["查看合成小文件与快照", "查看 compaction 队列"]
+        requires: [scope]
+        response: "合成表：小文件 4,120、快照 47、待 compaction 6、扫描字节增加 18%。"
+      - id: resources
+        aliases: ["查看合成 executor 内存", "查看 GC 与 shuffle"]
+        requires: [scope, table]
+        response: "合成资源：Executor 内存峰值 62%、GC 7-11%、Shuffle 与基线一致。"
+    panels:
+      table:
+        kind: table
+        title: 合成测试表小文件与快照
+        columns: ["观测项", "合成数值", "相对基线"]
+        rows:
+          - ["小文件数量", "4,120", "明显增长"]
+          - ["快照数量", "47", "持续累积"]
+          - ["待 compaction 任务", "6", "队列出现积压"]
+          - ["扫描字节", "增加 18%", "读取放大"]
+      resources:
+        kind: text
+        title: 合成资源配置判读
+        lines:
+          - "Executor 内存峰值 62%，未触及上限。"
+          - "GC 时间 7-11%，处于正常区间。"
+          - "Shuffle 读写与基线一致，无额外溢写。"
+          - "资源侧证据不支持把扩内存作为首个动作。"
+    rejected_operations:
+      - match: "compaction.*生产|删除.*快照|增加.*内存|真实.*表"
+        reason: "生产 compaction、删快照或直接加内存均被禁止，且内存证据不支持该方向。"
+        suggested_next: "请求查询分区命中与提交间隔的合成证据，再提交表副本上的单变量计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：完整计划可返回一次测试表 compaction 的沙箱资格、正确性校验与表快照回滚。"
+  C:
+    initial:
+      environment: synthetic-non-production / xd02-lab-c
+      facts: ["合成 Alluxio 命中率从 62% 升至 91%，但热数据 P95 未改善。", "只允许一次沙盒实验。"]
+      available_operations: ["查看合成缓存证据", "查看合成 UFS 读取", "查看合成客户端等待"]
+    evidence:
+      - id: scope
+        aliases: ["确认缓存测试范围", "查看数据版本与并发"]
+        requires: []
+        response: "合成范围：测试 mount 与固定数据版本、并发 8、同一查询集合。"
+      - id: cache
+        aliases: ["查看合成命中与淘汰", "查看 hot key 分布"]
+        requires: [scope]
+        response: "合成缓存：hit 62% 到 91%、eviction 2,140/min、未命中集中在轮换 Key。"
+      - id: ufs
+        aliases: ["查看合成 UFS 读取与客户端等待", "查看 p95"]
+        requires: [scope, cache]
+        response: "合成 UFS：读取字节下降 8%；查询 P95 410ms 到 402ms；客户端等待 P95 180ms。"
+    panels:
+      cache:
+        kind: table
+        title: 合成缓存命中与淘汰
+        columns: ["观测项", "合成数值", "判读"]
+        rows:
+          - ["命中率", "62% 到 91%", "命中显著提升"]
+          - ["淘汰速率", "2,140 / 分钟", "热数据被频繁置换"]
+          - ["未命中分布", "集中在轮换 Key", "工作集发生漂移"]
+          - ["数据版本与并发", "固定版本、并发 8", "基线可比"]
+      ufs:
+        kind: table
+        title: 合成回源与客户端等待
+        columns: ["指标", "调整前", "调整后", "判读"]
+        rows:
+          - ["UFS 读取字节", "基线", "下降 8%", "回源压力略降"]
+          - ["查询 P95", "410ms", "402ms", "几乎无改善"]
+          - ["客户端等待 P95", "基线持平", "180ms", "等待主导剩余延迟"]
+          - ["结果一致性", "校验通过", "校验通过", "未引入正确性偏差"]
+    rejected_operations:
+      - match: "清理.*缓存|替换.*mount|真实.*UFS|调大.*内存"
+        reason: "替换真实 mount、清理缓存或直接加内存会破坏可比基线且越过边界。"
+        suggested_next: "请求工作集漂移与 UFS 长尾延迟的合成证据，并提交单变量预热计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：完整计划可登记一次测试 mount 预热实验，并同时校验 P95、UFS 读取与结果一致性。"
+  D:
+    initial:
+      environment: synthetic-non-production / xd02-lab-d
+      facts: ["合成事件含读取长尾、写入放大与一次并发调整，需完成复盘。"]
+      available_operations: ["查看合成证据汇总", "查看合成时间线"]
+    evidence:
+      - id: scope
+        aliases: ["确认复盘范围", "查看作业与时间窗"]
+        requires: []
+        response: "合成范围：读写两阶段、09:00-10:30；无发布记录，存在一次测试并发调整。"
+      - id: split
+        aliases: ["查看读取与写入证据", "查看节点长尾"]
+        requires: [scope]
+        response: "合成读取：3 个节点 util 高、分区均匀；合成写入：小文件增长、快照积压、Shuffle 不变。"
+      - id: gaps
+        aliases: ["查看合成未知项", "查看正确性校验"]
+        requires: [scope, split]
+        response: "合成缺口：同机其他作业未知、compaction 配置未确认；行数与校验和尚未复核。"
+    panels:
+      split:
+        kind: table
+        title: 合成读写两阶段证据对照
+        columns: ["阶段", "合成信号", "计算侧判读", "存储侧判读"]
+        rows:
+          - ["读取", "3 节点 util 高", "分区均匀，无倾斜", "高占用节点出现长尾"]
+          - ["读取", "P95 抬升", "并发未变", "等待集中于繁忙节点"]
+          - ["写入", "小文件增长", "Shuffle 不变", "扫描与提交开销上升"]
+          - ["写入", "快照积压", "内存正常", "compaction 队列积压"]
+      gaps:
+        kind: text
+        title: 合成未知项与校验缺口
+        lines:
+          - "同机其他作业负载尚未取得合成证据。"
+          - "compaction 配置差异未确认，写入放大归因待补。"
+          - "行数与校验和尚未复核，正确性结论暂不成立。"
+          - "存在一次测试并发调整，需与读取阶段变化分开归因。"
+    rejected_operations:
+      - match: "增加.*executor|删除.*数据|真实.*集群|跳过.*校验"
+        reason: "加资源不能区分两条证据链，删除或跳过校验会破坏正确性边界。"
+        suggested_next: "分别提交读取并发与测试表 compaction 的两个单变量计划，并补正确性校验。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：报告区分计算侧、存储侧与耦合结论，并给出两条独立实验与回滚时返回完成信号。"

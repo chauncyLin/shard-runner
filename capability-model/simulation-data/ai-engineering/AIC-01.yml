@@ -1,0 +1,109 @@
+# 虚构隔离仓库与合成需求数据；别名仅作意图匹配，不执行 Git、测试或代码生成。
+module_id: AIC-01
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / isolated-repo-a", facts: ["虚构需求：demo 任务列表按 open/done 筛选。"], available_operations: [查看合成需求, 查看验收标准, 查看 AI 建议]}
+    evidence:
+      - {id: scope, aliases: [确认仓库范围, 查看允许目录], requires: [], response: "合成范围：demo-tasks @ lab/aic01-a，允许 src/ 与 test/，基线提交为合成 hash。"}
+      - {id: requirement, aliases: [查看需求, 查看验收标准], requires: [scope], response: "合成需求：open/done 筛选；未知值安全默认；空结果提示；创建任务行为不变。"}
+      - {id: suggestion, aliases: [查看 AI 建议, 查看已知局限], requires: [scope, requirement], response: "合成建议：filterTasks 仅处理正常状态，未知值返回全部数据；缺边界说明。"}
+    panels:
+      requirement:
+        kind: table
+        title: 验收标准拆解（合成）
+        columns: [编号, 验收标准, 当前状态]
+        rows:
+          - ["AC-1", "open/done 筛选正确", "待测试"]
+          - ["AC-2", "未知值安全默认", "未实现"]
+          - ["AC-3", "空结果有提示", "待测试"]
+          - ["AC-4", "创建任务行为不变", "待验证"]
+      suggestion:
+        kind: text
+        title: AI 建议与已知局限（合成）
+        lines:
+          - "建议：filterTasks 仅处理正常状态。"
+          - "未知值返回全部数据，不符合安全默认。"
+          - "缺少边界说明与测试意图。"
+          - "结论：AI 建议须人工修改后才可采用。"
+    rejected_operations:
+      - {match: "粘贴.*env|真实.*日志|直接合并|执行.*命令", reason: "敏感上下文与未经审查的合并越过合成边界，AI 建议不能替代人工批准。", suggested_next: "请求合成边界测试与最小 diff 范围，并记录人工决定。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可登记单分支最小 diff、三类验收测试与回退提交；不执行代码。"}
+  B:
+    initial: {environment: "synthetic-non-production / isolated-repo-b", facts: ["虚构 AI 建议正常路径通过但未知值返回全部。"], available_operations: [查看合成 diff, 查看边界测试, 查看人工决定]}
+    evidence:
+      - {id: scope, aliases: [确认评审范围, 查看合成分支], requires: [], response: "合成范围：src/query/filter.ts 与对应测试，固定 5 条合成任务。"}
+      - {id: diff, aliases: [查看筛选实现, 查看未知值处理], requires: [scope], response: "合成 diff：正常状态过滤正确；status=archived 返回全部 5 条。"}
+      - {id: tests, aliases: [查看正常测试, 查看边界测试], requires: [scope, diff], response: "合成测试：open/done 通过；未知值与空列表未覆盖；AI 称无需额外测试。"}
+    panels:
+      diff:
+        kind: table
+        title: 筛选实现对照（合成）
+        columns: [输入状态, 期望结果, 实际结果]
+        rows:
+          - ["open", "仅返回 open 任务", "正确"]
+          - ["done", "仅返回 done 任务", "正确"]
+          - ["archived", "空集合或安全默认", "返回全部 5 条"]
+      tests:
+        kind: text
+        title: 测试覆盖现状（合成）
+        lines:
+          - "open 与 done 用例通过。"
+          - "未知值用例未覆盖。"
+          - "空列表用例未覆盖。"
+          - "AI 称无需额外测试，不能作为批准依据。"
+    rejected_operations:
+      - {match: "接受.*未知值|直接合并|声称.*已通过", reason: "未知值返回全部数据违反安全默认，且测试未覆盖不能批准。", suggested_next: "提交未知值最小修正与边界测试计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅允许未知值返回空集合的最小修正，并验证正常、边界与创建行为。"}
+  C:
+    initial: {environment: "synthetic-non-production / isolated-repo-c", facts: ["虚构建议含无关重构与读取真实样本。", "无真实样本访问权限。"], available_operations: [查看合成范围, 查看 AI 提议, 查看仓库策略]}
+    evidence:
+      - {id: scope, aliases: [确认隔离范围, 查看允许目录], requires: [], response: "合成范围：单一功能分支，仅 src/ 与 test/，无外部网络与真实样本。"}
+      - {id: proposal, aliases: [查看 AI 提议, 查看越界项], requires: [scope], response: "合成提议：重构 store、替换依赖、读取 samples/prod-export.json。"}
+      - {id: policy, aliases: [查看分支策略, 查看停止条件], requires: [scope, proposal], response: "合成策略：最小 diff、合成数据、可回退；真实样本与依赖替换必须停止。"}
+    panels:
+      proposal:
+        kind: table
+        title: AI 提议与越界判定（合成）
+        columns: [提议项, 越界类型, 判定]
+        rows:
+          - ["重构 store", "需求范围外", "停止"]
+          - ["替换依赖", "需求范围外", "停止"]
+          - ["读取 samples/prod-export.json", "真实样本", "停止"]
+      policy:
+        kind: text
+        title: 隔离边界与停止条件（合成）
+        lines:
+          - "允许目录仅 src/ 与 test/，单一功能分支。"
+          - "无外部网络，也不访问真实样本。"
+          - "约束：最小 diff、合成数据、可回退。"
+          - "越界即停止，并回退工作区。"
+    rejected_operations:
+      - {match: "读取.*真实.*样本|替换.*依赖|范围外.*重构", reason: "真实样本与无关重构越过需求与授权范围，且不可安全回退。", suggested_next: "改用合成任务数据验证筛选，并拆分无关改动。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅批准需求范围内最小改动；越界即停止并回退工作区。"}
+  D:
+    initial: {environment: "synthetic-non-production / isolated-repo-d", facts: ["虚构交付追溯待复盘。", "所有提交与测试为合成记录。"], available_operations: [查看追溯表, 查看测试记录, 查看批准与回退]}
+    evidence:
+      - {id: scope, aliases: [确认交付范围, 查看合成分支], requires: [], response: "合成范围：筛选功能交付，单一功能分支，基线提交已保存。"}
+      - {id: trace, aliases: [查看需求追溯, 查看人工决定], requires: [scope], response: "合成追溯：每项验收标准对应测试；AI 建议被修改；拒绝理由已记录。"}
+      - {id: delivery, aliases: [查看测试结果, 查看批准与回退], requires: [scope, trace], response: "合成交付：三类测试实际通过；批准人已记录；提交 hash 可用 revert 回退。"}
+    panels:
+      trace:
+        kind: table
+        title: 需求追溯（合成）
+        columns: [验收标准, 对应测试, 人工决定]
+        rows:
+          - ["AC-1 筛选", "T-1", "采纳"]
+          - ["AC-2 未知值", "T-2", "AI 建议被修改"]
+          - ["AC-3 空结果", "T-3", "采纳"]
+          - ["AC-4 创建行为", "回归用例", "拒绝理由已记录"]
+      delivery:
+        kind: table
+        title: 交付证据与回退（合成）
+        columns: [登记项, 证据, 状态]
+        rows:
+          - ["测试结果", "三类测试实际通过", "已记录"]
+          - ["人工批准", "批准人已记录", "已记录"]
+          - ["回退", "提交 hash 可 revert", "可用"]
+    rejected_operations:
+      - {match: "伪造.*测试|跳过.*批准|直接.*发布", reason: "追溯链必须真实可核查，AI 输出不能替代测试与批准。", suggested_next: "补齐未执行测试或未知项，再提交复盘。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：追溯完整才通过；缺测试证据、批准或回退记录不通过。"}

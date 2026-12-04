@@ -1,0 +1,169 @@
+# 虚构非生产 ClickHouse/Doris 数据；不执行查询、写入或表变更。
+module_id: COM-03
+variants:
+  A:
+    initial:
+      environment: synthetic-non-production / analytic-lab-a
+      facts: ["虚构表 tbl-demo-a 查询变慢。"]
+      available_operations: ["查看合成范围", "查看合成计划扫描", "查看合成副本"]
+    evidence:
+      - id: scope
+        aliases: ["确认分析表范围", "查看读写 SLA"]
+        requires: []
+        response: "合成范围：tbl-demo-a、固定数据快照 ds-a、读 SLA 4s、写 SLA 20k/s；排除真实表。"
+      - id: scan
+        aliases: ["查看合成 plan actual scan", "查看分区分桶"]
+        requires: [scope]
+        response: "合成扫描：过滤未命中分区，扫描 480GiB、返回 2GiB；基线为扫描 62GiB。"
+      - id: replica
+        aliases: ["查看合成 replica", "查看 parts merge"]
+        requires: [scope, scan]
+        response: "合成副本：3/3 一致；parts=84，merge 队列低，无写入压力。"
+    panels:
+      scan:
+        kind: table
+        title: 扫描量（合成）
+        columns: [指标, 当前, 基线]
+        rows:
+          - [扫描数据量, 480 GiB, 62 GiB]
+          - [返回数据量, 2 GiB, 同口径]
+          - [分区过滤, 未命中, 扫描放大]
+      replica:
+        kind: table
+        title: 副本与合并（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [副本一致, 3/3, 健康]
+          - [parts, "84", 正常]
+          - [merge 队列, 低, 无写入压力]
+    rejected_operations:
+      - match: "alter|drop|真实.*表|执行.*SQL"
+        reason: "表结构或真实 SQL 变更被禁止，且尚未验证扫描条件与固定负载。"
+        suggested_next: "请求合成物化视图刷新证据，或提交仅改变测试过滤条件的计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：固定快照和负载、只改变一个测试过滤变量时，可验证 P95、扫描量、写 SLA、副本校验和及回滚。"
+  B:
+    initial:
+      environment: synthetic-non-production / analytic-lab-b
+      facts: ["虚构 tbl-demo-b 写入期间读延迟抖动。"]
+      available_operations: ["查看合成范围", "查看合成 parts merge", "查看合成写入吞吐"]
+    evidence:
+      - id: scope
+        aliases: ["确认写入窗口", "查看合成表范围"]
+        requires: []
+        response: "合成范围：tbl-demo-b、12:00-12:20、固定读取并发 3 与写入负载 18k/s。"
+      - id: merge
+        aliases: ["查看 parts merge", "查看 compaction"]
+        requires: [scope]
+        response: "合成合并：parts 从 90 增至 810，merge backlog=640，读 P95=9.2s。"
+      - id: write
+        aliases: ["查看写入吞吐", "查看节点资源"]
+        requires: [scope, merge]
+        response: "合成资源：写入 18k/s 稳定，disk util=87%，副本 3/3 一致。"
+    panels:
+      merge:
+        kind: table
+        title: 合并积压（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [parts, 90 → 810, 快速增长]
+          - [merge backlog, "640", 积压]
+          - [读 P95, 9.2 s, 抖动]
+      write:
+        kind: table
+        title: 写入与资源（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [写入吞吐, 18k/s, 稳定]
+          - [disk util, "87%", 偏高]
+          - [副本一致, 3/3, 正常]
+    rejected_operations:
+      - match: "optimize|compact|暂停.*写入|真实.*执行"
+        reason: "强制合并或暂停写入属于不允许的变更，且可能掩盖读写取舍。"
+        suggested_next: "请求合成物化视图刷新证据，并提交仅改变测试批大小的计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：资格要求同时验证查询、写入吞吐、副本一致性、parts 护栏和撤销测试批大小。"
+  C:
+    initial:
+      environment: synthetic-non-production / analytic-lab-c
+      facts: ["虚构 tbl-demo-c 有桶倾斜。"]
+      available_operations: ["查看合成范围", "查看合成分桶", "查看合成计划"]
+    evidence:
+      - id: scope
+        aliases: ["确认数据快照", "查看合成查询范围"]
+        requires: []
+        response: "合成范围：tbl-demo-c、快照 ds-c、固定查询 q-demo-c 和读写 SLA。"
+      - id: bucket
+        aliases: ["查看 partition bucket", "查看数据倾斜"]
+        requires: [scope]
+        response: "合成布局：bucket-5 占 58% 行数，其他 15 桶各低于 4%。"
+      - id: plan
+        aliases: ["查看合成 plan", "查看实际扫描"]
+        requires: [scope, bucket]
+        response: "合成计划：bucket-5 stage 占 81% 执行时长；副本健康，merge 正常。"
+    panels:
+      bucket:
+        kind: table
+        title: 分桶倾斜（合成）
+        columns: [对象, 行数占比, 判断]
+        rows:
+          - [bucket-5, "58%", 严重倾斜]
+          - [其他 15 桶, 各低于 4%, 均衡]
+      plan:
+        kind: table
+        title: 执行分布（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [bucket-5 stage, 占 81% 时长, 长尾]
+          - [副本, 健康, 非副本问题]
+          - [merge, 正常, 非合并问题]
+    rejected_operations:
+      - match: "rebucket|alter table|重建|真实.*数据"
+        reason: "重建或改表会扩大影响，且当前需要一个可回退的单变量测试。"
+        suggested_next: "提交仅改变合成测试键分布的计划，保留快照、版本和负载。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：可记录测试键分布实验，需包含查询/写入基线、完整性校验、副本健康、停止阈值与数据副本回退。"
+  D:
+    initial:
+      environment: synthetic-non-production / analytic-lab-d
+      facts: ["虚构物化视图刷新影响查询时延。", "所有结果均为合成。"]
+      available_operations: ["查看合成范围", "查看合成视图刷新", "查看合成副本"]
+    evidence:
+      - id: scope
+        aliases: ["评审视图范围", "确认时间窗"]
+        requires: []
+        response: "合成范围：mv-demo-d 关联 tbl-demo-d，固定 15 分钟窗口与测试接收数据集。"
+      - id: refresh
+        aliases: ["查看 materialized-view refresh", "查看刷新延迟"]
+        requires: [scope]
+        response: "合成刷新：12:05-12:12 CPU 76%，刷新滞后 7 分钟，查询 P95 从 2s 升至 6s。"
+      - id: health
+        aliases: ["查看 replica", "查看写入吞吐"]
+        requires: [scope, refresh]
+        response: "合成健康：副本一致、写入 17k/s 未降，说明需评估刷新成本。"
+    panels:
+      refresh:
+        kind: table
+        title: 视图刷新（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [CPU, "76%", 刷新期间偏高]
+          - [刷新滞后, 7 分钟, 偏高]
+          - [查询 P95, 2 → 6 s, 受刷新影响]
+      health:
+        kind: table
+        title: 健康检查（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [副本一致, 是, 正常]
+          - [写入吞吐, 17k/s, 未下降]
+    rejected_operations:
+      - match: "删除.*视图|暂停.*刷新|真实.*发布"
+        reason: "删除或暂停会改变服务行为且不允许执行。"
+        suggested_next: "提交只改变合成刷新频率的计划，并验证读写 SLA 与副本一致性。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：完整计划可返回测试资格，包含刷新、查询、写入、副本和移除测试规则的回滚证据。"

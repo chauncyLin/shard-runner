@@ -1,0 +1,99 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-03
+variants:
+  A:
+    initial: {environment: 合成非生产环境 / flink-lab-a, facts: ["虚构作业端到端延迟升高。", "未操作 checkpoint。"], available_operations: [查看 checkpoint, 查看反压, 查看 sink]}
+    evidence:
+      - {id: scope, aliases: [界定作业时间窗, 查看算子范围], requires: [], response: "合成作业 f-a，窗口 09:00-09:20，固定 4 个 subtask。"}
+      - {id: checkpoint, aliases: [查看 checkpoint 时长, 查看对齐], requires: [scope], response: "合成 checkpoint P95 为 74 秒，对齐占 51 秒。"}
+      - {id: backpressure, aliases: [查看 busy idle backpressured, 查看 sink 延迟], requires: [scope, checkpoint], response: "合成 sink busy 18%、backpressured 76%，写入延迟升高。"}
+    panels:
+      checkpoint:
+        kind: table
+        title: Checkpoint 对齐（合成）
+        columns: [指标, 值, 基线]
+        rows:
+          - [Checkpoint P95, 74 s, 22 s]
+          - [对齐时间, 51 s, 3 s]
+      backpressure:
+        kind: table
+        title: 算子忙碌与反压（合成）
+        columns: [算子, busy, backpressured, 备注]
+        rows:
+          - [sink, "18%", "76%", 写入延迟升高]
+          - [source, "-", "-", 速率稳定]
+    rejected_operations:
+      - {match: "删除 state|提高所有并行度|停止真实作业", reason: "尚未区分下游压力和状态问题，且禁止执行作业操作。", suggested_next: "查看合成 sink 错误与 source 速率。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可仅测试一个 sink 边界变量，并验证 checkpoint、延迟和恢复。"}
+  B:
+    initial: {environment: 合成非生产环境 / flink-lab-b, facts: ["虚构状态持续增长。", "输入速率稳定。"], available_operations: [查看 state, 查看 checkpoint, 查看 source]}
+    evidence:
+      - {id: scope, aliases: [确认状态范围, 查看时间窗], requires: [], response: "合成作业 f-b 的 key 范围固定，观察 60 分钟。"}
+      - {id: state, aliases: [查看 state 大小, 查看状态增长], requires: [scope], response: "合成 state 从 12 GB 增至 31 GB，key 数持续增长。"}
+      - {id: source, aliases: [查看 source 速率, 查看 checkpoint], requires: [scope, state], response: "合成 source 速率稳定；checkpoint 非对齐时间仅 4 秒。"}
+    panels:
+      state:
+        kind: table
+        title: State 增长（合成）
+        columns: [时间, State 大小, Key 数]
+        rows:
+          - [T+0, 12 GB, 2.1M]
+          - [T+60, 31 GB, 5.4M]
+      source:
+        kind: text
+        title: Source 与 Checkpoint（合成）
+        lines:
+          - source rate stable
+          - checkpoint non-aligned time 4 s
+    rejected_operations:
+      - {match: "清除状态|直接扩容|真实 savepoint", reason: "删除状态破坏恢复语义，扩容也不能解释增长原因。", suggested_next: "查询合成 key 生命周期和 TTL 证据。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可测试单一 TTL 假设，须验证状态恢复和结果正确性。"}
+  C:
+    initial: {environment: 合成非生产环境 / flink-lab-c, facts: ["虚构 checkpoint 偶发失败。", "未确认外部依赖影响。"], available_operations: [查看 checkpoint 失败, 查看 sink 错误, 查看恢复]}
+    evidence:
+      - {id: scope, aliases: [界定失败批次, 查看 Job 范围], requires: [], response: "合成 f-c 在 14:00 有三次 checkpoint 失败。"}
+      - {id: failures, aliases: [查看 checkpoint 失败原因, 查看对齐], requires: [scope], response: "合成记录：失败发生在 sink ack 超时后；state 大小稳定。"}
+      - {id: sink, aliases: [查看 sink 错误, 查看端到端延迟], requires: [scope, failures], response: "合成 sink 出现短暂限流，延迟 P95 为 91 秒。"}
+    panels:
+      failures:
+        kind: table
+        title: Checkpoint 失败（合成）
+        columns: [时间, 结果, 备注]
+        rows:
+          - ["14:00", 失败, sink ack 超时]
+          - ["14:00-14:10", 失败 3 次, state 大小稳定]
+      sink:
+        kind: table
+        title: Sink 延迟与限流（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [Sink 延迟 P95, 91 s, 高于基线]
+          - [限流, 短暂出现, 与失败同窗]
+    rejected_operations:
+      - {match: "禁用 checkpoint|删除 checkpoint|重启生产", reason: "会降低恢复保障且不能验证下游假设。", suggested_next: "查看合成 sink 重试与恢复完成记录。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许针对单个 sink 超时边界做可恢复测试。"}
+  D:
+    initial: {environment: 合成非生产环境 / flink-lab-d, facts: ["虚构延迟和反压同时出现。", "原因尚未归属。"], available_operations: [查看算子链, 查看 state, 查看 source sink]}
+    evidence:
+      - {id: scope, aliases: [确认同一时间窗, 界定 subtask], requires: [], response: "合成 f-d 对比同一 15 分钟窗口的四个 subtask。"}
+      - {id: operators, aliases: [查看反压拓扑, 查看 busy 时间], requires: [scope], response: "合成下游聚合算子 backpressured 62%，上游 idle 增加。"}
+      - {id: state_sink, aliases: [查看 state 与 sink, 查看 checkpoint], requires: [scope, operators], response: "合成 state 稳定，sink 延迟正常，checkpoint 对齐仍为 43 秒。"}
+    panels:
+      operators:
+        kind: table
+        title: 算子反压拓扑（合成）
+        columns: [算子, backpressured, idle, 备注]
+        rows:
+          - [下游聚合, "62%", 低, 主要压力点]
+          - [上游, 低, 增加, 被反压传导]
+      state_sink:
+        kind: table
+        title: State 与 Sink（合成）
+        columns: [指标, 状态, 备注]
+        rows:
+          - [State 大小, 稳定, 无增长]
+          - [Sink 延迟, 正常, 与反压不同向]
+          - [Checkpoint 对齐, 43 s, 仍偏高]
+    rejected_operations:
+      - {match: "一次改并行度和 buffer|生产扩缩", reason: "多变量会掩盖对齐慢的证据。", suggested_next: "提交只变更一个合成对齐相关变量的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划必须保留原并行度并观察 checkpoint 与延迟。"}

@@ -1,0 +1,106 @@
+# 虚构非生产 Elasticsearch 数据；只返回合成证据，不执行 API、恢复或删除。
+module_id: COM-04
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / search-lab-a", facts: ["虚构 idx-demo-a 为 Yellow。"], available_operations: ["查看合成 health", "查看合成分片", "查看合成快照"]}
+    evidence:
+      - {id: scope, aliases: ["确认索引范围", "查看合成时间窗"], requires: [], response: "合成范围：idx-demo-a、09:00-09:20、测试快照 snap-demo-a；排除真实索引。"}
+      - {id: shards, aliases: ["查看 primary replica shard", "查看 allocation explanation"], requires: [scope], response: "合成分片：12 primary 可用，1 个 replica 未分配；Yellow 仅限 replica。"}
+      - {id: recovery, aliases: ["查看 snapshot readiness", "查看节点资源"], requires: [scope, shards], response: "合成前提：snap-demo-a 校验通过；node-demo-2 磁盘 81%，无 Red 状态。"}
+    panels:
+      shards:
+        kind: table
+        title: 分片状态（合成）
+        columns: [对象, 数量, 状态]
+        rows:
+          - [primary, "12", 可用]
+          - [replica, "1", 未分配]
+          - [cluster, "-", Yellow]
+      recovery:
+        kind: table
+        title: 恢复前提（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [snap-demo-a, 校验通过, 可恢复前提]
+          - [node-demo-2 磁盘, "81%", 偏高]
+          - [Red 状态, 无, 仅副本问题]
+    rejected_operations:
+      - {match: "delete|关闭.*allocation|reroute|真实.*集群", reason: "删除、全局分配变更或真实连接被禁止；必须先保留快照与主分片可用性。", suggested_next: "请求合成慢查询和段合并证据，或提交测试索引单变量恢复计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅可登记固定 idx-demo-a、只改变一个测试副本恢复档位的计划，验证 health、查询和数据可用性；不会恢复。"}
+  B:
+    initial: {environment: "synthetic-non-production / search-lab-b", facts: ["虚构 idx-demo-b 查询变慢。"], available_operations: ["查看合成 profile", "查看合成 segment", "查看合成资源"]}
+    evidence:
+      - {id: scope, aliases: ["确认查询范围", "查看合成索引"], requires: [], response: "合成范围：idx-demo-b、q-demo-b、固定数据集与 10 分钟窗口。"}
+      - {id: profile, aliases: ["查看 slow query profile", "查看合成查询延迟"], requires: [scope], response: "合成 profile：term expansion 31s，P95=38s；主副分片均可用。"}
+      - {id: merge, aliases: ["查看 segment merge", "查看节点资源"], requires: [scope, profile], response: "合成段：merge backlog=4、CPU 42%，说明当前证据不支持资源饱和。"}
+    panels:
+      profile:
+        kind: table
+        title: 慢查询（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [term expansion, 31 s, 主要耗时]
+          - [P95, 38 s, 偏高]
+          - [主副分片, 均可用, 非可用性问题]
+      merge:
+        kind: table
+        title: 段合并与资源（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [merge backlog, "4", 正常]
+          - [CPU, "42%", 未饱和]
+    rejected_operations:
+      - {match: "delete index|force merge|真实.*API", reason: "删除或强制合并会改变数据和基线，不能执行真实 API。", suggested_next: "提交仅改变合成查询条件的测试计划，并保留索引、版本和负载。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划必须验证 P95、命中校验、health、观察窗口和撤销测试条件。"}
+  C:
+    initial: {environment: "synthetic-non-production / search-lab-c", facts: ["虚构 idx-demo-c 处于 Red 风险评审。"], available_operations: ["查看合成 health", "查看合成 primary", "查看合成快照"]}
+    evidence:
+      - {id: scope, aliases: ["确认 Red 范围", "查看合成索引时间窗"], requires: [], response: "合成范围：idx-demo-c、分片 0-5 和 14:00-14:15；排除生产数据。"}
+      - {id: primary, aliases: ["查看 primary shard", "查看 allocation"], requires: [scope], response: "合成状态：分片 3 primary 未分配，cluster=Red；其他 primary 可用。"}
+      - {id: snapshot, aliases: ["查看 snapshot readiness", "查看恢复前提"], requires: [scope, primary], response: "合成快照：snap-demo-c 完整，恢复校验和与容量预留可用。"}
+    panels:
+      primary:
+        kind: table
+        title: 分片状态（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [未分配 primary, 分片 3, 阻断查询]
+          - [cluster, Red, 需谨慎恢复]
+          - [其他 primary, 可用, 部分数据可读]
+      snapshot:
+        kind: table
+        title: 恢复前提（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [snap-demo-c, 完整, 可恢复]
+          - [校验和, 可用, 通过]
+          - [容量预留, 可用, 满足]
+    rejected_operations:
+      - {match: "恢复|reroute|删除|真实.*index", reason: "Red 场景不能直接执行分片操作，必须保留合成快照和受控范围。", suggested_next: "请求合成节点容量与段合并证据，再提交单分片测试恢复计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：完整计划仅返回单分片演练资格，并要求 health、可用性、查询校验和回滚验证。"}
+  D:
+    initial: {environment: "synthetic-non-production / search-lab-d", facts: ["虚构 idx-demo-d 有分配和资源信号。", "所有名称为合成。"], available_operations: ["查看合成 health", "查看合成 allocation", "查看合成资源"]}
+    evidence:
+      - {id: scope, aliases: ["评审索引范围", "确认对照窗口"], requires: [], response: "合成范围：idx-demo-d、固定索引快照和对照查询 q-demo-d。"}
+      - {id: allocation, aliases: ["查看 allocation explanation", "查看分片健康"], requires: [scope], response: "合成分配：副本迁移等待磁盘水位；cluster=Yellow，primary 全可用。"}
+      - {id: resource, aliases: ["查看 node resources", "查看 segment merge"], requires: [scope, allocation], response: "合成资源：node-demo-4 磁盘 89%，merge backlog=18；查询 P95 仍为 2s。"}
+    panels:
+      allocation:
+        kind: table
+        title: 分配状态（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [副本迁移, 等待磁盘水位, 阻塞原因]
+          - [cluster, Yellow, 主分片可用]
+          - [primary, 全部可用, 查询可服务]
+      resource:
+        kind: table
+        title: 节点资源（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [node-demo-4 磁盘, "89%", 偏高]
+          - [merge backlog, "18", 偏高]
+          - [查询 P95, 2 s, 未退化]
+    rejected_operations:
+      - {match: "扩容|全局.*allocation|删除|真实", reason: "拓扑或全局分配修改不允许执行，并且查询问题尚未成立。", suggested_next: "提交仅改变合成磁盘水位档位的计划，并验证副本与可用性。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：资格结果要求 health、查询、快照、数据可用性和撤销测试设置的证据。"}

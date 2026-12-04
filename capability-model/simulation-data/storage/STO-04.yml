@@ -1,0 +1,99 @@
+# 虚构的非生产小文件治理模拟数据。
+module_id: STO-04
+variants:
+  A:
+    initial: {environment: synthetic-non-production / files-lab-a, facts: ["一个测试分区小文件较多，需要建立同口径基线。", "不删除源文件。"], available_operations: ["hdfs dfs -ls", "hdfs dfs -du", "查看文件数", "查看 NameNode 指标"]}
+    evidence:
+      - {id: scope, aliases: ["确认测试分区", "hdfs dfs -ls /sandbox/events/dt=2025-01-15", "查看数据保留"], requires: [], response: "合成数据：仅 /sandbox/events/dt=2025-01-15 获批预演；原始清单保留 7 天。"}
+      - {id: files, aliases: ["查看文件数", "hdfs dfs -du /sandbox/events/dt=2025-01-15", "查看平均文件大小"], requires: [scope], response: "合成数据：文件数=120000，平均大小=80KiB；相同读取作业耗时 18 分钟。"}
+      - {id: baseline, aliases: ["查看 NameNode RPC", "查看 GC", "查看读取基线"], requires: [files], response: "合成数据：NameNode RPC p95=95ms；同一作业无数据校验失败。"}
+    panels:
+      files:
+        kind: table
+        title: 小文件规模（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [文件数, "120,000", 单分区]
+          - [平均大小, 80 KiB, 低于块大小]
+          - [读取作业, 18 分钟, 同口径基线]
+      baseline:
+        kind: table
+        title: 元数据与校验（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [NameNode RPC p95, 95 ms, 偏高]
+          - [数据校验失败, "0", 正常]
+          - [原始清单保留, 7 天, 已记录]
+    rejected_operations: [{match: "rm|delete source|merge execute|archive execute", reason: "未提交完整性校验和源数据回退方案，不能处理任何文件。", suggested_next: "提出只限该分区的合并预演，并定义行数、校验和和样本读取验证。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：可评估单分区合并预演；不会创建、删除或替换文件。"}
+  B:
+    initial: {environment: synthetic-non-production / files-lab-b, facts: ["文件数已下降，但业务作业没有变快。", "需避免只汇报文件数。"], available_operations: ["查看文件统计", "查看作业时长", "查看元数据指标"]}
+    evidence:
+      - {id: scope, aliases: ["确认前后范围", "查看测试分区", "确认同一作业"], requires: [], response: "合成数据：比较同一沙盒分区和同一读取作业，输入规模一致。"}
+      - {id: before_after, aliases: ["查看文件数前后", "查看平均大小", "查看合并结果"], requires: [scope], response: "合成数据：文件数由 80000 降为 12000，平均大小由 96KiB 升为 640KiB。"}
+      - {id: outcome, aliases: ["查看作业时长", "查看 NameNode RPC", "查看延迟"], requires: [before_after], response: "合成数据：作业仍为 14 分钟，RPC p95 从 62ms 变为 61ms；缓存未命中和网络等待尚未检查。"}
+    panels:
+      before_after:
+        kind: table
+        title: 文件数与大小（合成）
+        columns: [指标, 治理前, 治理后]
+        rows:
+          - [文件数, "80,000", "12,000"]
+          - [平均大小, 96 KiB, 640 KiB]
+      outcome:
+        kind: table
+        title: 业务结果（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [作业时长, 14 分钟, 未改善]
+          - [RPC p95, 62 → 61 ms, 无变化]
+          - [缓存与网络, 未检查, 待补证据]
+    rejected_operations: [{match: "delete originals|roll out|compact all", reason: "文件数下降未证明业务收益，扩大范围会掩盖真正瓶颈。", suggested_next: "收集读取任务的缓存、网络和打开文件时间线，再决定是否继续。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：只接受用于排除替代瓶颈的观察计划，不接受删除或推广。"}
+  C:
+    initial: {environment: synthetic-non-production / files-lab-c, facts: ["下游依赖文件名，源数据只允许保留一天。", "测试输出必须可撤销。"], available_operations: ["查看文件清单", "查看下游契约", "查看完整性结果"]}
+    evidence:
+      - {id: scope, aliases: ["确认路径和保留", "查看原始清单", "确认下游依赖"], requires: [], response: "合成数据：/sandbox/export/d=09 有 24000 个文件；下游按文件名增量消费；源数据保留上限为 24 小时。"}
+      - {id: compatibility, aliases: ["查看下游契约", "查看读取模式", "检查文件名依赖"], requires: [scope], response: "合成数据：下游将文件名作为幂等键，普通合并会改变该契约。"}
+      - {id: recovery, aliases: ["查看重建输入", "查看校验和", "查看回退材料"], requires: [compatibility], response: "合成数据：存在不可变输入清单和校验和，但尚未完成重建演练。"}
+    panels:
+      compatibility:
+        kind: table
+        title: 下游契约（合成）
+        columns: [对象, 状态, 影响]
+        rows:
+          - [文件名幂等键, 下游依赖, 合并会破坏契约]
+          - [源数据保留, 不超过 24 小时, 重建窗口受限]
+      recovery:
+        kind: table
+        title: 回退材料（合成）
+        columns: [材料, 状态, 结论]
+        rows:
+          - [不可变输入清单, 存在, 可用于重建]
+          - [校验和, 存在, 未完成重建演练]
+    rejected_operations: [{match: "merge|delete|rename|cleanup", reason: "文件名契约与重建能力未验证，不能在保留窗口内执行治理。", suggested_next: "先在同一测试分区验证兼容读取或完成从不可变清单重建的演练。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：只有验证下游兼容和重建路径后，才可模拟单分区试验资格。"}
+  D:
+    initial: {environment: synthetic-non-production / files-lab-d, facts: ["综合案例同时给出收益和完整性风险。", "所有治理仅限计划。"], available_operations: ["查看文件数", "查看任务指标", "查看完整性校验"]}
+    evidence:
+      - {id: scope, aliases: ["确认复盘范围", "查看测试分区", "查看原始清单"], requires: [], response: "合成数据：范围为 /sandbox/events/dt=2025-01-15，原始清单已冻结。"}
+      - {id: benefit, aliases: ["查看前后文件和性能", "查看 RPC", "查看任务耗时"], requires: [scope], response: "合成数据：120000→12000 文件，18→13 分钟，RPC p95 95→70ms。"}
+      - {id: integrity, aliases: ["查看行数校验", "查看样本读取", "检查校验和"], requires: [benefit], response: "合成数据：行数校验少 2%，样本读取发现一个分区键遗漏。"}
+    panels:
+      benefit:
+        kind: table
+        title: 收益（合成）
+        columns: [指标, 治理前, 治理后]
+        rows:
+          - [文件数, "120,000", "12,000"]
+          - [作业时长, 18 分钟, 13 分钟]
+          - [RPC p95, 95 ms, 70 ms]
+      integrity:
+        kind: table
+        title: 完整性（合成）
+        columns: [检查, 结果, 判断]
+        rows:
+          - [行数校验, 少 2%, 失败]
+          - [样本读取, 发现分区键遗漏, 停止推广]
+    rejected_operations: [{match: "delete source|promote|cleanup snapshot", reason: "完整性失败是硬性停止条件，收益不能抵消数据缺失风险。", suggested_next: "停止推广，保留原始清单和输出，定位遗漏分区键。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：计划必须把完整性=100% 写为验证门槛；当前不返回推广资格。"}

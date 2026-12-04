@@ -1,0 +1,162 @@
+# Fictional, non-production simulation data. Aliases are intents only; nothing executes.
+module_id: LIN-07
+variants:
+  A:
+    initial:
+      environment: 合成非生产环境 / access-lab-a
+      facts: ["虚构的令牌验证失败，但 DNS 和 HTTPS 检查显示正常。", "未更改任何时钟或网络设置。"]
+      available_operations: [timedatectl, chronyc, dig, ss]
+    evidence:
+      - id: scope
+        aliases: ["界定令牌失败范围", "确认端点", "识别测试客户端"]
+        requires: []
+        response: "合成场景：一个沙箱客户端在 13:00 UTC 请求 auth-lab.example。"
+      - id: time
+        aliases: ["timedatectl", "chronyc tracking", "检查时钟偏差"]
+        requires: [scope]
+        response: "合成场景：客户端时钟快 140 秒；NTP 同步状态为 false。"
+      - id: path
+        aliases: ["dig auth-lab.example", "检查 HTTPS 监听器", "DNS 和端口证据"]
+        requires: [scope]
+        response: "合成场景：DNS 返回 192.0.2.60，且沙箱中的 TCP/443 握手成功。"
+    panels:
+      time:
+        kind: table
+        title: 时钟证据（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [客户端时钟偏差, 快 140 秒, 超出容忍]
+          - [NTP 同步, "false", 未同步]
+      path:
+        kind: table
+        title: 网络路径（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [DNS, 192.0.2.60, 正常]
+          - [TCP/443, 握手成功, 可达]
+    rejected_operations:
+      - match: "date -s|disable.*tls|firewall.*add"
+        reason: "在没有有界同步计划的情况下更改时间或削弱传输安全并不安全；网络证据正常。"
+        suggested_next: "检查虚构的时间源状态，并提出包含偏差验证的仅客户端修正方案。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：记录 140 秒基线和令牌验证标准后，可进行仅客户端时间同步试验。"
+  B:
+    initial:
+      environment: 合成非生产环境 / access-lab-b
+      facts: ["虚构的名称解析正常，但远程 HTTPS 超时。"]
+      available_operations: [dig, ss, firewall_cmd, timedatectl]
+    evidence:
+      - id: scope
+        aliases: ["界定端点范围", "确认客户端端口", "识别访问四元组"]
+        requires: []
+        response: "合成场景：测试客户端目标为解析到 192.0.2.70 TCP/443 的 api-lab.example。"
+      - id: dns
+        aliases: ["dig api-lab.example", "解析名称", "DNS 证据"]
+        requires: [scope]
+        response: "合成场景：解析器始终返回 192.0.2.70。"
+      - id: listener
+        aliases: ["ss -lntp", "检查 443 监听器", "检查绑定地址"]
+        requires: [scope]
+        response: "合成场景：demo-api 仅监听 127.0.0.1:443；时间已同步。"
+    panels:
+      dns:
+        kind: table
+        title: 解析证据（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [api-lab.example, 192.0.2.70, 稳定]
+      listener:
+        kind: table
+        title: 监听器（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [demo-api, 127.0.0.1:443, 未绑定实验室地址]
+          - [时钟, 已同步, 排除时间因素]
+    rejected_operations:
+      - match: "firewall.*add|systemctl restart|disable firewall"
+        reason: "防火墙变更无法修正仅绑定回环地址的监听器，并且其范围不明确。"
+        suggested_next: "审查已批准的沙箱绑定配置，并提交服务专属的验证计划。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：只有包含恢复原始配置步骤时，才可记录实验室地址绑定测试。"
+  C:
+    initial:
+      environment: 合成非生产环境 / access-lab-c
+      facts: ["虚构的客户端对同一服务获得不一致的 DNS 结果。"]
+      available_operations: [dig, resolvectl, timedatectl, firewall_cmd]
+    evidence:
+      - id: scope
+        aliases: ["界定 DNS 不一致范围", "识别解析器", "确认名称和时间窗口"]
+        requires: []
+        response: "合成场景：两个沙箱客户端在 15:00-15:05 查询 api-lab.example。"
+      - id: resolver_a
+        aliases: ["dig @192.0.2.53 api-lab.example", "查询解析器 A", "DNS 测试 A"]
+        requires: [scope]
+        response: "合成场景：解析器 A 返回 192.0.2.70，TTL 为 60 秒。"
+      - id: resolver_b
+        aliases: ["dig @192.0.2.54 api-lab.example", "查询解析器 B", "DNS 测试 B"]
+        requires: [scope]
+        response: "合成场景：解析器 B 返回 NXDOMAIN；两个客户端时钟均已同步。"
+    panels:
+      resolver_a:
+        kind: table
+        title: 解析器 A（合成）
+        columns: [对象, 结果, TTL]
+        rows:
+          - [api-lab.example, 192.0.2.70, 60 秒]
+      resolver_b:
+        kind: table
+        title: 解析器 B（合成）
+        columns: [对象, 结果, 备注]
+        rows:
+          - [api-lab.example, NXDOMAIN, 与解析器 A 不一致]
+          - [客户端时钟, 已同步, 排除时间因素]
+    rejected_operations:
+      - match: "edit.*resolv|flush.*cache|firewall.*add"
+        reason: "在明确归属前更改解析器状态或无关网络策略，会破坏分歧证据。"
+        suggested_next: "记录两个解析器响应，并请求合成区域发布状态。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：只有包含缓存响应验证窗口的解析器专属修正计划才符合条件。"
+  D:
+    initial:
+      environment: 合成非生产环境 / access-lab-d
+      facts: ["虚构的访问审查需要独立的时间、DNS 和可达性链路。"]
+      available_operations: [timedatectl, chronyc, dig, ss, firewall_cmd]
+    evidence:
+      - id: scope
+        aliases: ["审查访问范围", "客户端服务端口时间窗口", "确认三条链路"]
+        requires: []
+        response: "合成场景：客户端 192.0.2.10 在沙箱中访问 auth-lab.example:443。"
+      - id: time_dns
+        aliases: ["timedatectl", "chronyc tracking", "dig auth-lab.example"]
+        requires: [scope]
+        response: "合成场景：观察到 140 秒时钟偏差和间歇性解析器 SERVFAIL。"
+      - id: reachability
+        aliases: ["ss -lntp", "firewall-cmd --list-all", "检查 443 路径"]
+        requires: [scope]
+        response: "合成场景：服务监听实验室地址；现有测试规则缺少客户端源地址，且 TCP/443 超时。"
+    panels:
+      time_dns:
+        kind: table
+        title: 时间与解析（合成）
+        columns: [对象, 结果, 备注]
+        rows:
+          - [时钟偏差, 快 140 秒, 独立故障]
+          - [解析, 间歇 SERVFAIL, 独立故障]
+      reachability:
+        kind: table
+        title: 可达性（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [服务监听, 实验室地址, 正常]
+          - [测试规则, 缺少客户端源地址, 待修正]
+          - [TCP/443, 超时, 第三条独立链路]
+    rejected_operations:
+      - match: "firewall.*add|date -s|disable.*security"
+        reason: "三个独立故障需要各自的基线和范围明确的计划；无法归因于宽泛变更。"
+        suggested_next: "针对时间、解析器和源规则证据链，分别提交一个有序且可逆的沙箱计划。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：审查仅接受独立的五字段计划；拒绝组合且无边界的修复。"

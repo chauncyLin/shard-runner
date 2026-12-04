@@ -1,0 +1,102 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-10
+variants:
+  A:
+    initial: {environment: 合成非生产环境 / metastore-lab-a, facts: ["虚构表定义与文件 schema 不一致。", "只允许读取测试表副本。"], available_operations: [查看 DDL, 查看文件 schema, 查看查询结果]}
+    evidence:
+      - {id: scope, aliases: [确认测试表副本和目录, 界定修正范围], requires: [], response: "合成表 demo_db.orders_a 与目录 /synthetic/orders-a，仅供测试。"}
+      - {id: ddl, aliases: [查看 DDL, 查看 DESCRIBE FORMATTED], requires: [scope], response: "合成 DDL 声明 amount 为 decimal(10,2)。"}
+      - {id: files, aliases: [查看文件 schema, 查看测试查询], requires: [scope, ddl], response: "合成文件 schema 为 string；测试查询转换失败。"}
+    panels:
+      ddl:
+        kind: table
+        title: 声明与文件（合成）
+        columns: [对象, 声明, 文件实际]
+        rows:
+          - [amount, "decimal(10,2)", string]
+          - [测试查询, "-", 转换失败]
+      scope:
+        kind: table
+        title: 测试范围（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [表, demo_db.orders_a, 测试副本]
+          - [目录, /synthetic/orders-a, 只读]
+    rejected_operations:
+      - {match: "DROP|修改生产表|无备份元数据修改", reason: "必须先保存合成元数据备份并限定测试副本。", suggested_next: "查看合成变更历史和备份快照。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可测试一项最小 schema 修正，须验证读写并恢复备份。"}
+  B:
+    initial: {environment: 合成非生产环境 / metastore-lab-b, facts: ["虚构分区元数据缺失。", "目录内容只读可查。"], available_operations: [查看 partition, 查看 location, 查看 history]}
+    evidence:
+      - {id: scope, aliases: [确认测试表和分区, 界定目录], requires: [], response: "合成 demo_db.events_b 的 dt=2025-01-02 分区受审查。"}
+      - {id: metadata, aliases: [查看 partition metadata, 查看 location], requires: [scope], response: "合成 metastore 无该分区，目录存在 12 个合成文件。"}
+      - {id: history, aliases: [查看变更历史, 查看测试查询], requires: [scope, metadata], response: "合成历史显示上次测试发布未登记分区；查询遗漏该日期。"}
+    panels:
+      metadata:
+        kind: table
+        title: 分区元数据（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [metastore 分区, 无, dt=2025-01-02]
+          - [目录, 存在, 12 个合成文件]
+          - [变更历史, 未登记, 上次发布遗漏]
+      history:
+        kind: table
+        title: 查询影响（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [测试查询, 遗漏该日期, 与元数据缺失一致]
+          - [目录读取, 可读, 数据仍在]
+    rejected_operations:
+      - {match: "删除目录|修复生产分区|批量修改", reason: "缺少备份和最小变更范围，删除将丢失对照。", suggested_next: "记录合成备份并提出单一测试分区修正计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可验证一个测试分区登记，须检查读写、历史和回退。"}
+  C:
+    initial: {environment: 合成非生产环境 / metastore-lab-c, facts: ["虚构 location 指向旧目录。", "表定义本身可读取。"], available_operations: [查看 DESCRIBE FORMATTED, 查看 location, 查看文件]}
+    evidence:
+      - {id: scope, aliases: [确认表副本与目录, 界定时间窗], requires: [], response: "合成 demo_db.metrics_c 仅在 metastore-lab-c 中存在。"}
+      - {id: location, aliases: [查看 location, 查看 DESCRIBE FORMATTED], requires: [scope], response: "合成 metadata location 为 /synthetic/metrics-c-old。"}
+      - {id: storage, aliases: [查看目录文件, 查看查询结果], requires: [scope, location], response: "合成新目录含 24 文件，旧目录为空，测试查询返回 0 行。"}
+    panels:
+      location:
+        kind: table
+        title: 路径核对（合成）
+        columns: [对象, 值, 状态]
+        rows:
+          - [metadata location, /synthetic/metrics-c-old, 旧目录]
+          - [新目录, 24 文件, 有数据]
+          - [旧目录, 空, 与查询一致]
+      storage:
+        kind: table
+        title: 查询与定义（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [测试查询, 0 行, 路径未更新]
+          - [表定义, 可读, 无语法差异]
+    rejected_operations:
+      - {match: "移动真实目录|DROP 表|直接修复生产", reason: "路径修正必须在测试副本中保持可逆并保留原元数据。", suggested_next: "查看合成元数据备份和新目录 schema。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅可测试 location 的最小修正，并验证读写与恢复旧 location。"}
+  D:
+    initial: {environment: 合成非生产环境 / metastore-lab-d, facts: ["虚构表有多个疑似差异。", "不能将作者归为根因。"], available_operations: [查看 DDL, 查看 partition, 查看 history]}
+    evidence:
+      - {id: scope, aliases: [确认测试表副本, 界定单一修正范围], requires: [], response: "合成 demo_db.audit_d 是可逆测试副本，备份已声明但未执行。"}
+      - {id: compare, aliases: [查看 DDL 和文件 schema, 查看分区], requires: [scope], response: "合成 schema 一致；dt=2025-02-01 的 location 与其余分区不同。"}
+      - {id: history, aliases: [查看 history, 查看测试查询], requires: [scope, compare], response: "合成历史显示目录迁移后该分区未更新；查询仅遗漏该分区。"}
+    panels:
+      compare:
+        kind: table
+        title: 差异比对（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [schema, 一致, 无差异]
+          - [dt=2025-02-01 location, 与其他分区不同, 单一差异]
+      history:
+        kind: table
+        title: 历史与影响（合成）
+        columns: [对象, 事件, 影响]
+        rows:
+          - [目录迁移, 分区未更新, 指向旧路径]
+          - [测试查询, 遗漏该分区, 与差异一致]
+          - [备份, 已声明未执行, 回退前提]
+    rejected_operations:
+      - {match: "删除分区|指责作者|无备份修改", reason: "根因需基于元数据和历史证据，且删除不可作为首选修复。", suggested_next: "提交带备份、单分区、读写验证及回滚的合成计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：必须完成差异比对、备份、最小修正、验证和回退叙述。"}

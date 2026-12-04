@@ -1,0 +1,107 @@
+# 虚构非生产指标、面板与触发器数据；别名仅作意图匹配，不执行 PromQL 或 API。
+module_id: STB-02
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / observability-lab-a", facts: ["虚构仪表盘显示 checkout-api 5xx 比例 4%。"], available_operations: [查看合成表达式, 查看请求分母, 查看分路由]}
+    evidence:
+      - {id: scope, aliases: [确认面板范围, 查看合成窗口], requires: [], response: "合成范围：checkout-api 5xx ratio，5 分钟窗口，未按 route 分组。"}
+      - {id: expr, aliases: [查看错误率表达式, 查看标签], requires: [scope], response: "合成表达式：5xx rate / 总 rate，service=checkout-api，无请求量下限。"}
+      - {id: traffic, aliases: [查看请求分母, 查看基线], requires: [scope, expr], response: "合成流量：当前 6 rps，基线 55 rps；4% 约等于 0.24 rps。"}
+    panels:
+      expr:
+        kind: table
+        title: 合成错误率表达式与标签
+        columns: [组成项, 内容, 保护条件]
+        rows:
+          - ["分子", "5xx rate", "无请求量下限"]
+          - ["分母", "总 rate", "无请求量下限"]
+          - ["标签", "service=checkout-api", "未按 route 分组"]
+          - ["窗口", "5 分钟", "单窗口评估"]
+      traffic:
+        kind: table
+        title: 流量与比率换算（合成）
+        columns: [指标, 当前值, 基线值, 换算]
+        rows:
+          - ["请求率", "6 rps", "55 rps", "低于基线约 89%"]
+          - ["5xx 比例", "4%", "未提供", "约合 0.24 rps"]
+    rejected_operations:
+      - {match: "扩容|改.*阈值|真实.*面板", reason: "低流量比率不能直接证明容量不足，且不允许修改真实面板或阈值。", suggested_next: "请求分路由延迟、状态码分类与依赖基线。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅允许合成面板查询调整，需保留原 JSON 并可复算。"}
+  B:
+    initial: {environment: "synthetic-non-production / observability-lab-b", facts: ["虚构 search-api 单实例 CPU 瞬时 92%。", "不调整 CPU limit。"], available_operations: [查看合成 CPU 趋势, 查看延迟分位, 查看错误率]}
+    evidence:
+      - {id: scope, aliases: [确认实例范围, 查看合成窗口], requires: [], response: "合成范围：search-api 单实例，30 分钟趋势与 10 秒峰值。"}
+      - {id: cpu, aliases: [查看 CPU 趋势, 查看峰值], requires: [scope], response: "合成 CPU：p95 41%，10:12:40 单点 92%，持续 10 秒。"}
+      - {id: latency, aliases: [查看延迟分位, 查看请求率], requires: [scope, cpu], response: "合成延迟：p95 210ms，基线 190ms；请求率稳定 38 rps；错误率 0.1%。"}
+    panels:
+      cpu:
+        kind: table
+        title: CPU 峰值与趋势（合成）
+        columns: [观察项, 数值, 持续时间]
+        rows:
+          - ["30 分钟 p95", "41%", "覆盖全窗口"]
+          - ["单点峰值", "92%", "10 秒"]
+          - ["峰值时间点", "10:12:40", "单点"]
+      latency:
+        kind: table
+        title: 延迟与请求率对照（合成）
+        columns: [指标, 当前值, 基线值, 判断]
+        rows:
+          - ["p95", "210ms", "190ms", "轻度升高"]
+          - ["请求率", "38 rps", "稳定", "无突增"]
+          - ["错误率", "0.1%", "未提供", "处于低位"]
+    rejected_operations:
+      - {match: "扩容|提高.*limit|缩短.*窗口", reason: "单点峰值与 30 分钟趋势不一致，不能据此扩容或缩窗制造结论。", suggested_next: "请求实例分布、请求分配与同窗依赖延迟。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可登记固定实例与负载的观察窗口，不改变 CPU limit。"}
+  C:
+    initial: {environment: "synthetic-non-production / observability-lab-c", facts: ["虚构面板同时出现 p95 升高与指标缺失。"], available_operations: [查看合成延迟, 查看缺失序列, 查看采集间隔]}
+    evidence:
+      - {id: scope, aliases: [确认延迟窗口, 查看合成面板], requires: [], response: "合成范围：catalog-api p95，14:04-14:12，15 秒 scrape。"}
+      - {id: latency, aliases: [查看 p95 趋势, 查看分路由], requires: [scope], response: "合成延迟：180ms 升至 760ms；分路由尚未提供。"}
+      - {id: gaps, aliases: [查看缺失序列, 查看采集间隔], requires: [scope, latency], response: "合成缺口：3/10 实例在 14:05-14:08 无数据；histogram bucket 未变。"}
+    panels:
+      latency:
+        kind: table
+        title: p95 变化与分项状态（合成）
+        columns: [时间点, p95, 分路由延迟]
+        rows:
+          - ["14:04", "180ms", "尚未提供"]
+          - ["14:12", "760ms", "尚未提供"]
+          - ["窗口", "15 秒 scrape", "未分组"]
+      gaps:
+        kind: table
+        title: 采集缺口与序列状态（合成）
+        columns: [对象, 窗口, 状态]
+        rows:
+          - ["实例缺失", "14:05-14:08", "3/10 实例无数据"]
+          - ["histogram bucket", "14:04-14:12", "未变化"]
+          - ["scrape 间隔", "全窗口", "15 秒"]
+    rejected_operations:
+      - {match: "插值|改.*阈值|真实.*查询", reason: "插值会伪造证据，改阈值会掩盖采集问题。", suggested_next: "核对 scrape 目标与标签，再查询同口径分路由延迟。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许只读核对采集目标；缺口未解释前不批准阈值或面板变更。"}
+  D:
+    initial: {environment: "synthetic-non-production / observability-lab-d", facts: ["虚构 Zabbix 延迟触发器待复盘。"], available_operations: [查看合成触发器, 查看历史值, 查看业务影响]}
+    evidence:
+      - {id: scope, aliases: [确认触发器范围, 查看合成时间窗], requires: [], response: "合成范围：catalog-api latency trigger，14:00-14:30。"}
+      - {id: trigger, aliases: [查看触发器表达式, 查看采集间隔], requires: [scope], response: "合成触发器：p95 大于 500ms 持续 5 分钟，采集间隔 60 秒。"}
+      - {id: history, aliases: [查看历史值, 查看业务影响], requires: [scope, trigger], response: "合成历史：14:04 起 p95 为 820ms；业务 SLI 尚未提供，item 在 14:08 后缺失。"}
+    panels:
+      trigger:
+        kind: table
+        title: 触发器配置（合成）
+        columns: [配置项, 取值]
+        rows:
+          - ["判断条件", "p95 大于 500ms"]
+          - ["持续时间", "5 分钟"]
+          - ["采集间隔", "60 秒"]
+      history:
+        kind: text
+        title: 历史值与缺失项（合成）
+        lines:
+          - "14:04 起 p95 为 820ms，持续高于阈值。"
+          - "业务 SLI 尚未提供，无法判断业务影响。"
+          - "item 在 14:08 后缺失，触发判定受影响。"
+          - "结论：仅允许只读补证，不修改触发器。"
+    rejected_operations:
+      - {match: "改.*触发器|静默|真实.*Zabbix", reason: "复盘阶段修改触发器会破坏证据，且不得操作真实监控系统。", suggested_next: "请求业务 SLI、分路由延迟与采集缺口原因。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许只读补证与面板查询评审；触发器回滚须包含原表达式与版本。"}

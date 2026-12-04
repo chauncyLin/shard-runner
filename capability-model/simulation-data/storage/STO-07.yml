@@ -1,0 +1,106 @@
+# 虚构的非生产 Alluxio 缓存模拟数据。
+module_id: STO-07
+variants:
+  A:
+    initial: {environment: synthetic-non-production / alluxio-lab-a, facts: ["缓存命中低且 UFS 读取高，需要先判断访问是否真是热数据。", "不改变缓存策略或驱逐缓存。"], available_operations: ["查看 Alluxio cache hit", "查看 UFS read", "查看 mount mapping", "查看读取延迟"]}
+    evidence:
+      - {id: scope, aliases: ["确认测试挂载", "查看访问序列", "确认客户端范围"], requires: [], response: "合成数据：测试挂载为 /sandbox/hot，远程客户端以相同并发读取。"}
+      - {id: access, aliases: ["查看缓存命中", "查看 UFS 读取", "查看访问模式"], requires: [scope], response: "合成数据：命中率=18%，UFS 读取高；80% 请求是每次唯一的 events 日期分区，20% 重复访问 dimension。"}
+      - {id: mapping, aliases: ["查看挂载映射", "查看短路读", "查看延迟"], requires: [access], response: "合成数据：events 映射正确；远程客户端不满足短路读条件；p95=440ms，基线=450ms。"}
+    panels:
+      access:
+        kind: table
+        title: 访问模式（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [命中率, "18%", 低]
+          - [UFS 读取, 高, 与低命中一致]
+          - [唯一 events 分区, "80%", 一次性扫描]
+          - [重复 dimension, "20%", 可缓存候选]
+      mapping:
+        kind: table
+        title: 映射与延迟（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [events 映射, 正确, 无路径错配]
+          - [短路读, 不适用, 远程客户端]
+          - [p95, 440 ms, 基线 450 ms]
+    rejected_operations: [{match: "increase cache|evict|change policy|mount change", reason: "低命中由一次性扫描解释的可能性更强，不能扩大或驱逐缓存。", suggested_next: "只为重复访问的 dimension 定义同工作负载的单项缓存策略测试。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：可模拟 dimension 测试挂载的单策略实验；不会修改映射或缓存。"}
+  B:
+    initial: {environment: synthetic-non-production / alluxio-lab-b, facts: ["缓存命中高但端到端延迟未改善。", "必须排除缓存外瓶颈。"], available_operations: ["查看 cache hit", "查看 UFS read", "查看延迟", "查看客户端位置"]}
+    evidence:
+      - {id: scope, aliases: ["确认数据集", "查看并发", "确认延迟窗口"], requires: [], response: "合成数据：同一维表、同一客户端组、相同并发下比较 10 分钟窗口。"}
+      - {id: cache, aliases: ["查看缓存命中", "查看 UFS 读取", "检查缓存容量"], requires: [scope], response: "合成数据：命中率=94%，UFS 读取下降 88%，缓存容量未超预算。"}
+      - {id: latency, aliases: ["查看端到端延迟", "查看网络", "查看计算时间"], requires: [cache], response: "合成数据：p95 从 620ms 变为 615ms；合成计算阶段占 480ms，客户端网络排队上升。"}
+    panels:
+      cache:
+        kind: table
+        title: 缓存效果（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [命中率, "94%", 高]
+          - [UFS 读取, 下降 88%, 有效]
+          - [缓存容量, 未超预算, 正常]
+      latency:
+        kind: table
+        title: 端到端延迟（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [p95, 620 → 615 ms, 基本不变]
+          - [计算阶段, 480 ms, 主要占比]
+          - [客户端网络排队, 上升, 待验证]
+    rejected_operations: [{match: "expand cache|evict all|enable short circuit", reason: "缓存指标已改善，继续改缓存无法验证端到端瓶颈。", suggested_next: "收集计算和网络的受限时间线，保持缓存策略不变。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：仅接受缓存外延迟诊断计划，不返回缓存变更资格。"}
+  C:
+    initial: {environment: synthetic-non-production / alluxio-lab-c, facts: ["低命中、UFS 高且缓存容量受限。", "需要确认路径映射而非直接加容量。"], available_operations: ["查看 mount mapping", "查看 cache hit", "查看 UFS read", "查看 short circuit"]}
+    evidence:
+      - {id: scope, aliases: ["确认热数据范围", "查看测试路径", "确认访问模式"], requires: [], response: "合成数据：团队认为 /sandbox/finance/daily 为热路径，但未记录重复访问比例。"}
+      - {id: mapping, aliases: ["查看挂载映射", "检查 UFS 路径", "查看客户端实际路径"], requires: [scope], response: "合成数据：客户端实际访问 /sandbox/finance/raw，预期 daily 挂载未被命中。"}
+      - {id: metrics, aliases: ["查看命中和 UFS", "查看短路读", "查看读取延迟"], requires: [mapping], response: "合成数据：命中率=9%，UFS 高；短路读不适用；容量预算仅剩 5%。"}
+    panels:
+      mapping:
+        kind: table
+        title: 路径映射（合成）
+        columns: [对象, 值, 结论]
+        rows:
+          - [假定热路径, /sandbox/finance/daily, 未命中]
+          - [实际访问, /sandbox/finance/raw, 未挂载]
+          - [重复访问记录, 无, 热度未证实]
+      metrics:
+        kind: table
+        title: 缓存指标（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [命中率, "9%", 低]
+          - [UFS 读取, 高, 与低命中一致]
+          - [短路读, 不适用, 远程客户端]
+          - [容量预算, 仅剩 5%, 不可扩容]
+    rejected_operations: [{match: "increase cache|cache all|evict|change mount", reason: "实际访问路径与假定热路径不一致，且容量预算不足。", suggested_next: "先定义 raw 路径的重复访问序列并核对映射，再选择最小测试对象。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：完整计划只能验证一个最小对象的映射和访问热度，不会调整挂载。"}
+  D:
+    initial: {environment: synthetic-non-production / alluxio-lab-d, facts: ["综合复盘包含映射、命中、UFS、延迟、一致性和驱逐回退。", "不操作真实缓存。"], available_operations: ["查看 Alluxio cache hit", "查看 UFS read", "查看 mount mapping", "查看 latency"]}
+    evidence:
+      - {id: scope, aliases: ["确认测试挂载和数据", "查看访问序列", "确认排除项"], requires: [], response: "合成数据：仅 /sandbox/cache-probe/dimension 可测试；events 与所有生产挂载排除。"}
+      - {id: baseline, aliases: ["查看命中 UFS 延迟", "查看映射", "查看短路条件"], requires: [scope], response: "合成数据：命中=32%，UFS=68% 读取，p95=390ms；映射正确，短路读不适用。"}
+      - {id: correctness, aliases: ["查看读取正确性", "查看缓存容量", "检查回退策略"], requires: [baseline], response: "合成数据：受控数据校验规则、容量上限和原缓存策略快照均已定义。"}
+    panels:
+      baseline:
+        kind: table
+        title: 复盘基线（合成）
+        columns: [指标, 值, 状态]
+        rows:
+          - [命中率, "32%", 偏低]
+          - [UFS 读取, "68%", 偏高]
+          - [p95, 390 ms, 已记录]
+          - [短路读, 不适用, 远程客户端]
+      correctness:
+        kind: table
+        title: 正确性与回退（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [数据校验规则, 已定义, 读取一致性]
+          - [容量上限, 已定义, 预算约束]
+          - [原缓存策略快照, 已记录, 可恢复]
+    rejected_operations: [{match: "evict all|policy publish|mount modify|production", reason: "即使复盘前提完整，也只能提交受控计划，不能驱逐或发布策略。", suggested_next: "提交同一访问序列下的命中、p95、UFS 和一致性成功标准。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：字段完整时返回模拟结果：若指标或正确性失败，恢复原策略并仅驱逐测试缓存。"}

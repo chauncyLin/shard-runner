@@ -1,0 +1,95 @@
+# 虚构的非生产模拟数据。别名仅按意图匹配；不会执行任何操作。
+module_id: LIN-04
+variants:
+  A:
+    initial: {environment: synthetic-non-production / systemd-lab-a, facts: ["虚构的 reporter.service 在沙箱中启动失败。"], available_operations: [systemctl_status, journalctl, systemctl_cat]}
+    evidence:
+      - {id: scope, aliases: ["systemctl status reporter", "识别失败单元", "界定服务故障"], requires: [], response: "模拟数据：reporter.service 于 09:00 失败；没有其他单元在范围内。"}
+      - {id: unit, aliases: ["systemctl cat reporter", "检查 ExecStart", "读取单元文件"], requires: [scope], response: "模拟数据：ExecStart=/opt/lab/reporter/bin/report，但该路径不存在。"}
+      - {id: journal, aliases: ["journalctl -u reporter --since 09:00", "检查单元日志", "服务日志"], requires: [scope], response: "模拟数据：systemd 报告 status=203/EXEC，且没有进程启动。"}
+    panels:
+      unit:
+        kind: table
+        title: 单元配置（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [ExecStart, /opt/lab/reporter/bin/report, 路径不存在]
+      journal:
+        kind: table
+        title: 启动日志（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [systemd, status=203/EXEC, 无法执行]
+          - [进程, 未启动, 与路径缺失一致]
+    rejected_operations: [{match: "systemctl restart|daemon-reload|chmod", reason: "在制定范围限定的修正计划前重启或修改路径/权限，可能掩盖单元缺陷。", suggested_next: "将声明路径与获批准的沙箱发布清单进行比较。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：仅当保存单元内容和回滚路径时，才能为 reporter.service 模拟 ExecStart 修正。"}
+  B:
+    initial: {environment: synthetic-non-production / systemd-lab-b, facts: ["虚构的 reporter.service 在沙箱中每两秒重启一次。"], available_operations: [systemctl_status, journalctl, systemctl_cat]}
+    evidence:
+      - {id: scope, aliases: ["systemctl status reporter", "界定重启循环", "识别服务"], requires: [], response: "模拟数据：reporter.service 自 09:00 起已重启 42 次。"}
+      - {id: configuration, aliases: ["systemctl cat reporter", "检查 EnvironmentFile", "读取 drop-ins"], requires: [scope], response: "模拟数据：单元要求 EnvironmentFile=/etc/lab/reporter.env；该虚构文件不存在。"}
+      - {id: journal, aliases: ["journalctl -u reporter", "检查重启日志", "单元日志"], requires: [scope], response: "模拟数据：进程因缺少 REPORT_TOKEN 配置而退出；重启策略产生循环。"}
+    panels:
+      configuration:
+        kind: table
+        title: 配置依赖（合成）
+        columns: [对象, 值, 状态]
+        rows:
+          - [EnvironmentFile, /etc/lab/reporter.env, 不存在]
+      journal:
+        kind: table
+        title: 重启循环（合成）
+        columns: [对象, 事件, 影响]
+        rows:
+          - [进程, 缺少 REPORT_TOKEN, 启动即退出]
+          - [systemd, 每 2 秒重启, 已 42 次]
+    rejected_operations: [{match: "systemctl restart|disable.*restart|export REPORT_TOKEN", reason: "改变重启行为或注入值会绕过缺失配置证据，且没有回滚。", suggested_next: "请求获批准的沙箱环境文件清单，并提出最小化测试恢复方案。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：说明其所有者、模式、验证日志和移除回滚后，可进行测试 EnvironmentFile 恢复。"}
+  C:
+    initial: {environment: synthetic-non-production / systemd-lab-c, facts: ["虚构的 consumer.service 在 database.service 后启动，但其首个请求失败。"], available_operations: [systemctl_status, systemctl_cat, journalctl]}
+    evidence:
+      - {id: scope, aliases: ["界定服务依赖范围", "systemctl status consumer", "识别失败请求"], requires: [], response: "模拟数据：consumer.service 于 10:00 启动，首个请求于 10:00:01 失败。"}
+      - {id: ordering, aliases: ["systemctl cat consumer", "检查 After Requires", "读取依赖配置"], requires: [scope], response: "模拟数据：consumer 有 After=database.service 和 Requires=database.service，但没有就绪探针。"}
+      - {id: readiness, aliases: ["journalctl -u database", "journalctl -u consumer", "关联单元日志"], requires: [scope], response: "模拟数据：database 进程于 10:00 启动，但仅在 10:00:08 接受查询。"}
+    panels:
+      ordering:
+        kind: table
+        title: 依赖配置（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [After, database.service, 仅排序]
+          - [Requires, database.service, 仅依赖]
+          - [就绪探针, 未配置, 排序不等于就绪]
+      readiness:
+        kind: table
+        title: 就绪时间线（合成）
+        columns: [对象, 时间, 备注]
+        rows:
+          - [database 启动, "10:00:00", 进程存在]
+          - [接受查询, "10:00:08", 8 秒就绪延迟]
+          - [consumer 首请求, "10:00:01", 早于就绪]
+    rejected_operations: [{match: "systemctl restart|systemctl edit|sleep ", reason: "排序不等于就绪；任意延迟或重启不是经验证的恢复。", suggested_next: "设计带有有界超时和回滚的沙箱就绪检查。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：仅在提供 8 秒基线和定义的失败行为后，才接受仅限 consumer 的就绪策略。"}
+  D:
+    initial: {environment: synthetic-non-production / systemd-lab-d, facts: ["虚构的评审结合了重启循环和执行权限故障。"], available_operations: [systemctl_status, systemctl_cat, journalctl]}
+    evidence:
+      - {id: scope, aliases: ["评审失败单元", "systemctl status reporter", "界定事件范围"], requires: [], response: "模拟数据：reporter.service 每两秒循环一次；范围是该单一沙箱单元。"}
+      - {id: identity, aliases: ["systemctl cat reporter", "检查 User ExecStart", "单元配置"], requires: [scope], response: "模拟数据：User=reporter；ExecStart 指向一个 root 所有、模式为 0700 的虚构二进制文件。"}
+      - {id: failure, aliases: ["journalctl -u reporter", "检查 203 EXEC", "服务日志"], requires: [scope], response: "模拟数据：journal 报告 permission denied 和 status=203/EXEC。"}
+    panels:
+      identity:
+        kind: table
+        title: 身份与路径（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [User, reporter, 非 root]
+          - [ExecStart, root 所有 / 0700, 不可执行]
+      failure:
+        kind: table
+        title: 失败日志（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [journal, permission denied, 权限不足]
+          - [systemd, status=203/EXEC, 无法启动]
+    rejected_operations: [{match: "chmod 777|systemctl restart|setenforce", reason: "宽泛权限、重启循环或禁用控制均不安全，且无法保持最小化修正。", suggested_next: "提交最小权限的沙箱所有权/模式计划，并保存原始模式。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：计划门仅接受针对 reporter 的最小权限测试以及恢复原始所有权/模式。"}

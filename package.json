@@ -1,0 +1,31 @@
+{
+  "name": "shard-runner",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsc --noEmit",
+    "test:property": "tsx test/immutable-publication.property.test.ts",
+    "check:sim": "tsx scripts/check-simulation.ts",
+    "sim": "tsx scripts/sim.ts",
+    "sim:linux": "tsx scripts/sim.ts LIN-01 B",
+    "sim:hdfs": "tsx scripts/sim.ts STO-01 A",
+    "sim:spark": "tsx scripts/sim.ts CMP-01 A",
+    "sim:flink": "tsx scripts/sim.ts CMP-03 A",
+    "sim:kafka": "tsx scripts/sim.ts COM-02 A",
+    "sim:namenode": "tsx scripts/sim.ts STO-02 A",
+    "sim:balancer": "tsx scripts/sim.ts STO-03 A",
+    "sim:aqe": "tsx scripts/sim.ts CMP-02 A",
+    "sim:eventtime": "tsx scripts/sim.ts CMP-04 A",
+    "sim:web": "tsx scripts/sim-server.ts",
+    "sim:mcp": "tsx scripts/simulation-mcp.ts"
+  },
+  "devDependencies": {
+    "fast-check": "^4.11.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
+}

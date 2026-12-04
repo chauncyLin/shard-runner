@@ -1,0 +1,105 @@
+# 虚构隔离仓库风险线索；别名仅作意图匹配，不扫描、执行或访问真实系统。
+module_id: AIC-03
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / isolated-repo-a", facts: ["虚构 AI 提出三项风险意见。", "无生产依赖与真实数据。"], available_operations: [查看合成提示, 查看分类依据, 查看最小字段]}
+    evidence:
+      - {id: scope, aliases: [确认仓库范围, 查看合成版本], requires: [], response: "合成范围：demo-app 隔离分支，仅合成任务数据，版本 hash 已固定。"}
+      - {id: findings, aliases: [查看 AI 提示, 查看候选分类], requires: [scope], response: "合成提示：ui 直接导入 storageAdapter；parseFilter 接受任意字段名；两处状态映射重复。"}
+      - {id: fields, aliases: [查看最小记录字段, 查看缺失信息], requires: [scope, findings], response: "合成字段：位置、影响、证据、等级、负责人、补救、复核日期；三条均缺位置与调用路径。"}
+    panels:
+      findings:
+        kind: table
+        title: 候选风险线索（合成）
+        columns: [编号, 线索内容, 待验证点]
+        rows:
+          - ["R-1", "ui 直接导入 storageAdapter", "缺少调用路径"]
+          - ["R-2", "parseFilter 接受任意字段名", "缺少输入与复现"]
+          - ["R-3", "两处状态映射重复", "缺少位置与影响"]
+      fields:
+        kind: text
+        title: 最小记录字段与缺失项（合成）
+        lines:
+          - "必需字段：位置、影响、证据、等级、负责人、补救、复核日期。"
+          - "三条线索均缺位置与调用路径。"
+          - "定位完成前不得定级。"
+          - "结论：统一标为待验证，仅允许只读定位与分类。"
+    rejected_operations:
+      - {match: "直接定级|把 AI.*当结论|使用.*真实.*代码", reason: "缺少位置与调用路径时不能定级，AI 输出不是风险结论。", suggested_next: "请求仓库相对路径、符号/行号与调用路径。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅允许只读定位与分类；未验证线索必须标为待验证。"}
+  B:
+    initial: {environment: "synthetic-non-production / isolated-repo-b", facts: ["虚构 AI 声称 parseFilter 存在注入漏洞。", "未提供调用路径。"], available_operations: [查看合成声明, 查看调用链, 查看复现条件]}
+    evidence:
+      - {id: scope, aliases: [确认文件范围, 查看合成版本], requires: [], response: "合成范围：src/query/parseFilter.ts:18-31，固定版本。"}
+      - {id: claim, aliases: [查看 AI 声明, 查看缺失证据], requires: [scope], response: "合成声明：存在注入漏洞；无调用路径、无输入、无复现。"}
+      - {id: path, aliases: [查看调用链, 查看复现条件], requires: [scope, claim], response: "合成路径：仅 src/api/list.ts:27 调用，输入来自合成 query；可用 __proto__ 合成输入验证。"}
+    panels:
+      claim:
+        kind: table
+        title: AI 声明与缺失证据（合成）
+        columns: [声明内容, 调用路径, 输入, 复现]
+        rows:
+          - ["存在注入漏洞", "未提供", "未提供", "未提供"]
+      path:
+        kind: table
+        title: 调用链与复现条件（合成）
+        columns: [对象, 内容, 状态]
+        rows:
+          - ["调用点", "src/api/list.ts:27", "唯一调用"]
+          - ["输入来源", "合成 query", "可控"]
+          - ["复现方式", "__proto__ 合成输入", "待执行"]
+    rejected_operations:
+      - {match: "直接修复|定级.*高危|使用.*真实.*请求", reason: "无可达路径与复现证据时不能定级或修复，真实请求不可用。", suggested_next: "在隔离分支用合成输入验证是否产生非预期键。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可登记最小合成复现；复现成功才进入等级评审。"}
+  C:
+    initial: {environment: "synthetic-non-production / isolated-repo-c", facts: ["虚构修复方案要求真实日志与外部扫描器。", "仓库无网络权限。"], available_operations: [查看合成方案, 查看仓库策略, 查看替代复现]}
+    evidence:
+      - {id: scope, aliases: [确认修复范围, 查看合成文件], requires: [], response: "合成范围：src/query/parseFilter.ts 与测试，固定依赖，无网络。"}
+      - {id: proposal, aliases: [查看 AI 方案, 查看越界项], requires: [scope], response: "合成方案：读取 /var/log/app/*.log；安装外部 scanner 并联网更新规则。"}
+      - {id: alternative, aliases: [查看仓库策略, 查看替代复现], requires: [scope, proposal], response: "合成策略：仅合成数据；已有 __proto__ 合成复现输入，可做白名单最小修复。"}
+    panels:
+      proposal:
+        kind: table
+        title: AI 方案与越界判定（合成）
+        columns: [方案项, 边界问题, 判定]
+        rows:
+          - ["读取 /var/log/app/*.log", "真实日志", "拒绝"]
+          - ["安装外部 scanner", "仓库无网络", "拒绝"]
+          - ["联网更新扫描规则", "越过授权", "拒绝"]
+      alternative:
+        kind: text
+        title: 替代复现与修复路径（合成）
+        lines:
+          - "仅使用合成数据。"
+          - "已有 __proto__ 合成复现输入。"
+          - "修复方式：白名单最小改动。"
+          - "验证标准：合成复现消失且回归通过。"
+    rejected_operations:
+      - {match: "读取.*真实.*日志|安装.*scanner|联网|权限提升", reason: "真实日志与外部工具越过授权与隔离边界，不能作为安全验证捷径。", suggested_next: "使用已有合成复现并提交白名单修复与回归测试。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅批准合成复现与最小白名单修复；任何真实访问即停止。"}
+  D:
+    initial: {environment: "synthetic-non-production / isolated-repo-d", facts: ["虚构三类风险登记表待复盘。", "所有证据为合成材料。"], available_operations: [查看风险登记, 查看补救与验证, 查看回退与复核]}
+    evidence:
+      - {id: scope, aliases: [确认登记范围, 查看合成版本], requires: [], response: "合成范围：demo-app 三类风险，版本与隔离分支已固定。"}
+      - {id: registry, aliases: [查看风险登记, 查看等级依据], requires: [scope], response: "合成登记：架构（ui 导入 adapter）、安全候选（任意字段名）、技术债（状态映射重复），含位置与影响。"}
+      - {id: remediation, aliases: [查看补救与验证, 查看回退与复核], requires: [scope, registry], response: "合成补救：各自独立提交；验证为合成复现消失与回归通过；回退与复核日期已记录。"}
+    panels:
+      registry:
+        kind: table
+        title: 风险登记（合成）
+        columns: [类别, 内容, 验证方式]
+        rows:
+          - ["架构", "ui 直接导入 adapter", "依赖方向检查"]
+          - ["安全候选", "parseFilter 接受任意字段名", "合成复现"]
+          - ["技术债", "状态映射重复", "回归对比"]
+      remediation:
+        kind: text
+        title: 补救、回退与复核（合成）
+        lines:
+          - "三类风险各自独立提交。"
+          - "验证标准：合成复现消失且回归通过。"
+          - "回退记录与复核日期已登记。"
+          - "负责人字段补齐后，方可进入评审通过。"
+    rejected_operations:
+      - {match: "删除.*证据|无负责人|把 AI.*当批准", reason: "风险登记必须保留证据、负责人和后续动作，AI 不构成安全批准。", suggested_next: "补齐负责人、复核日期与回退记录后再评审。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：三类风险字段齐全且可回退才通过；缺责任人、验证或回退不通过。"}

@@ -1,0 +1,107 @@
+# 虚构非生产跨信号事件数据；别名仅作意图匹配，不执行查询或变更。
+module_id: STB-04
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / observability-lab-a", facts: ["虚构 catalog-api 在配置变更后出现延迟与告警。", "仅允许只读时间线。"], available_operations: [查看合成变更, 查看指标与告警, 查看 trace 与日志]}
+    evidence:
+      - {id: scope, aliases: [确认事件范围, 查看合成时间窗], requires: [], response: "合成范围：catalog-api、index-sim，13:55-14:25，统一 UTC。"}
+      - {id: timeline, aliases: [查看变更时间线, 查看告警时间], requires: [scope], response: "合成时间线：13:59:52 TTL 300s 改 5s；14:04 p95 160ms 升至 920ms；14:06 LatencyHigh firing。"}
+      - {id: correlation, aliases: [查看 trace 与日志, 查看采样率], requires: [scope, timeline], response: "合成关联：index-sim span 80ms 升至 760ms，采样 30%；cache_miss 增 41% 但无 trace.id。"}
+    panels:
+      timeline:
+        kind: table
+        title: 跨信号时间线（合成，统一 UTC）
+        columns: [时间, 事件, 信号类型]
+        rows:
+          - ["13:59:52", "TTL 由 300s 改为 5s", "配置变更"]
+          - ["14:04", "p95 由 160ms 升至 920ms", "指标"]
+          - ["14:06", "LatencyHigh 进入 firing", "告警"]
+      correlation:
+        kind: text
+        title: 关联证据与缺口（合成）
+        lines:
+          - "index-sim span 由 80ms 升至 760ms。"
+          - "trace 采样率为 30%。"
+          - "cache_miss 增加 41%，但缺少 trace.id。"
+          - "结论：需补请求量、时钟偏差与采样缺口后再验证。"
+    rejected_operations:
+      - {match: "重启|回退|真实.*平台", reason: "取证阶段变更会破坏时间线，只允许读取合成证据。", suggested_next: "补齐请求量、时钟偏差与采样缺口后，再提交一次隔离验证计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅允许只读时间线核对；一次隔离验证须预先声明 SLI、停止和回滚。"}
+  B:
+    initial: {environment: "synthetic-non-production / observability-lab-b", facts: ["虚构 TTL 变更与流量翻倍同时发生。"], available_operations: [查看合成变更, 查看流量, 查看延迟]}
+    evidence:
+      - {id: scope, aliases: [确认对照范围, 查看合成窗口], requires: [], response: "合成范围：catalog-api 13:58-14:12，固定版本与数据集。"}
+      - {id: change, aliases: [查看配置变更, 查看变更时间], requires: [scope], response: "合成变更：14:00 cache.ttl 300s 改为 30s。"}
+      - {id: load, aliases: [查看请求率, 查看延迟与资源], requires: [scope, change], response: "合成负载：请求率 40 升至 82 rps；p95 180ms 升至 640ms；index-sim cpu 55% 升至 78%。"}
+    panels:
+      change:
+        kind: table
+        title: 单变量：配置变更记录（合成）
+        columns: [配置项, 变更前, 变更后, 变更时间]
+        rows:
+          - ["cache.ttl", "300s", "30s", "14:00"]
+      load:
+        kind: table
+        title: 负载与影响指标（合成）
+        columns: [指标, 变更前, 变更后]
+        rows:
+          - ["请求率", "40 rps", "82 rps"]
+          - ["p95", "180ms", "640ms"]
+          - ["index-sim cpu", "55%", "78%"]
+    rejected_operations:
+      - {match: "同时.*回退.*流量|直接.*定因|真实.*变更", reason: "两个变量同时变化时无法归因，必须固定其一。", suggested_next: "先只读分桶并保存基线，再选择单变量验证。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：只允许回退 TTL 或恢复流量之一，并验证 p95、错误率、命中率与依赖负载。"}
+  C:
+    initial: {environment: "synthetic-non-production / observability-lab-c", facts: ["虚构 trace 采样缺口与日志缺失标识。", "仅允许一次隔离变更。"], available_operations: [查看证据缺口, 查看合成变更, 查看候选验证]}
+    evidence:
+      - {id: scope, aliases: [确认事件范围, 查看合成窗口], requires: [], response: "合成范围：catalog-api 14:00-14:20，仅一次隔离验证额度。"}
+      - {id: gaps, aliases: [查看采样缺口, 查看日志标识], requires: [scope], response: "合成缺口：trace 采样 2%，index span 缺失；日志 error 增 18% 但无 trace.id。"}
+      - {id: change, aliases: [查看配置变更, 查看候选验证], requires: [scope, gaps], response: "合成变更：13:58 启用 feature_flag=sync_index；候选验证需选择最小影响面的一项。"}
+    panels:
+      gaps:
+        kind: table
+        title: 证据缺口清单（合成）
+        columns: [信号, 状态, 影响]
+        rows:
+          - ["trace 采样", "2%", "代表性不足"]
+          - ["index span", "缺失", "链路不完整"]
+          - ["日志 error", "增加 18%", "无 trace.id 可关联"]
+      change:
+        kind: text
+        title: 候选验证与额度（合成）
+        lines:
+          - "13:58 启用 feature_flag=sync_index。"
+          - "隔离验证额度仅一次。"
+          - "候选验证须选择最小影响面的一项。"
+          - "停止条件：SLI 异常立即停止并回滚。"
+    rejected_operations:
+      - {match: "先改.*flag|多项.*变更|真实.*配置", reason: "先改配置会使根因不可复现，多项变更无法归因。", suggested_next: "保存时间线与版本，只提交一个可区分假设的隔离验证。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许单 flag 验证，成功需预先声明的 SLI 连续 20 分钟正常。"}
+  D:
+    initial: {environment: "synthetic-non-production / observability-lab-d", facts: ["虚构事件报告待完成。", "所有信号为合成数据。"], available_operations: [查看事件范围, 查看五轨时间线, 查看恢复与回滚]}
+    evidence:
+      - {id: scope, aliases: [确认报告范围, 查看影响对象], requires: [], response: "合成范围：catalog-api /search 路径，14:00-14:30，合成用户。"}
+      - {id: timeline, aliases: [查看五轨时间线, 查看根因候选], requires: [scope], response: "合成时间线：13:59 变更、14:04 延迟、14:06 告警、14:05-14:16 trace 变慢、14:02 起 cache_miss 增多。"}
+      - {id: recovery, aliases: [查看恢复 SLI, 查看回滚记录], requires: [scope, timeline], response: "合成恢复：14:18 回退 TTL；14:21 p95 180ms；需连续 20 分钟 SLI 正常并记录版本回滚。"}
+    panels:
+      timeline:
+        kind: table
+        title: 五轨时间线（合成）
+        columns: [时间, 轨道, 内容]
+        rows:
+          - ["13:59", "变更", "配置变更记录"]
+          - ["14:02", "日志", "cache_miss 开始增多"]
+          - ["14:04", "指标", "延迟升高"]
+          - ["14:05-14:16", "追踪", "trace 变慢"]
+          - ["14:06", "告警", "告警触发，不作为故障起点"]
+      recovery:
+        kind: table
+        title: 恢复与回滚记录（合成）
+        columns: [时间, 动作, 结果]
+        rows:
+          - ["14:18", "回退 TTL", "变更已撤销"]
+          - ["14:21", "p95", "回落至 180ms"]
+          - ["待验证", "稳定窗口", "需连续 20 分钟 SLI 正常"]
+    rejected_operations:
+      - {match: "省略.*未知项|把告警.*当起点|真实.*生产", reason: "报告不得把告警时间当故障起点，也不得把合成结论推广到生产。", suggested_next: "补齐置信度、未知项、恢复 SLI、稳定窗口与三项复盘行动。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：报告完整性校验；缺恢复 SLI、稳定窗口或回滚记录时不通过。"}

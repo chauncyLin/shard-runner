@@ -1,0 +1,113 @@
+# 虚构的非生产 Paimon 模拟数据。
+module_id: STO-05
+variants:
+  A:
+    initial: {environment: synthetic-non-production / paimon-lab-a, facts: ["测试主键表写入变慢，需要建立工作负载基线。"], available_operations: ["查看 Paimon bucket", "查看 primary key", "查看 merge", "查看 snapshot metadata"]}
+    evidence:
+      - {id: workload, aliases: ["查看写入模式", "查看键分布", "查看查询过滤条件"], requires: [], response: "合成数据：45% 写入落在 2% 客户键；查询多按日期过滤，更新比例为 30%。"}
+      - {id: metadata, aliases: ["查看分桶", "查看主键", "查看合并和快照"], requires: [workload], response: "合成数据：bucket=16，主键为 customer_id，启用合并；文件数=18000，快照数=85。"}
+      - {id: baseline, aliases: ["查看写入吞吐", "查看查询 p95", "查看文件增长"], requires: [metadata], response: "合成数据：写入吞吐由 50k 降至 23k rows/s，查询 p95 由 1.1s 升至 3.8s。"}
+    panels:
+      workload:
+        kind: table
+        title: 工作负载（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [写入集中度, 45% 落在 2% 键, 客户键热点]
+          - [更新比例, "30%", 主键更新]
+          - [查询过滤, 日期, 常见路径]
+      metadata:
+        kind: table
+        title: 表布局（合成）
+        columns: [对象, 值, 状态]
+        rows:
+          - [bucket, "16", 待对照]
+          - [主键, customer_id, 固定]
+          - [文件数, "18,000", 偏多]
+          - [快照数, "85", 保留中]
+      baseline:
+        kind: table
+        title: 性能基线（合成）
+        columns: [指标, 当前, 基线]
+        rows:
+          - [写入吞吐, 23k rows/s, 50k rows/s]
+          - [查询 p95, 3.8 s, 1.1 s]
+    rejected_operations: [{match: "alter.*bucket|change primary key|expire snapshot|compact execute", reason: "同时修改多个变量无法归因，快照过期还缺少保留验证。", suggested_next: "固定主键、合并和快照，仅设计一个候选分桶的对照实验。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：允许模拟单变量分桶实验；不会改动表、写入数据或删除快照。"}
+  B:
+    initial: {environment: synthetic-non-production / paimon-lab-b, facts: ["查询变慢但文件数稳定，不能直接归咎合并。", "只读元数据和合成指标。"], available_operations: ["查看 query filters", "查看 snapshot metadata", "查看 files", "查看 Paimon metrics"]}
+    evidence:
+      - {id: workload, aliases: ["查看查询过滤", "查看选择率", "查看查询范围"], requires: [], response: "合成数据：慢查询使用非主键范围过滤，选择率从 2% 升至 38%。"}
+      - {id: layout, aliases: ["查看文件数", "查看分桶", "查看合并状态"], requires: [workload], response: "合成数据：文件数稳定在 4200，bucket=32，合并积压无变化。"}
+      - {id: latency, aliases: ["查看查询延迟", "查看资源指标", "查看执行证据"], requires: [layout], response: "合成数据：查询 p95=4.2s；合成执行证据显示扫描范围扩大，写入吞吐正常。"}
+    panels:
+      layout:
+        kind: table
+        title: 文件与合并（合成）
+        columns: [指标, 值, 变化]
+        rows:
+          - [文件数, "4,200", 稳定]
+          - [bucket, "32", 未变]
+          - [合并积压, 无变化, 稳定]
+      latency:
+        kind: table
+        title: 查询证据（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [选择率, 2% → 38%, 扫描扩大]
+          - [查询 p95, 4.2 s, 偏高]
+          - [写入吞吐, 正常, 非写入问题]
+    rejected_operations: [{match: "compact|change bucket|expire snapshot", reason: "当前证据首先指向过滤选择率变化，配置变更不能验证该假设。", suggested_next: "在相同数据上比较受限过滤条件，并保留扫描范围和结果一致性。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：可进行只读查询对照，不批准任何表属性修改。"}
+  C:
+    initial: {environment: synthetic-non-production / paimon-lab-c, facts: ["写入倾斜、慢查询和快照增长同时存在，但保留策略不可改变。"], available_operations: ["查看键分布", "查看 bucket", "查看 snapshot", "查看查询延迟"]}
+    evidence:
+      - {id: scope, aliases: ["确认测试表", "确认保留策略", "界定实验范围"], requires: [], response: "合成数据：仅 paimon_lab.orders_sandbox 可测试；快照最短保留 14 天。"}
+      - {id: signals, aliases: ["查看写入和查询", "查看文件快照", "查看键倾斜"], requires: [scope], response: "合成数据：热点键占 52%，吞吐=19k rows/s，p95=3.6s，文件=21000，快照=96。"}
+      - {id: constraint, aliases: ["查看快照保留", "查看恢复要求", "查看合并成本"], requires: [signals], response: "合成数据：审计要求保持全部 14 天快照；当前合并资源已达预算的 70%。"}
+    panels:
+      signals:
+        kind: table
+        title: 信号（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [热点键占比, "52%", 写入倾斜]
+          - [写入吞吐, 19k rows/s, 低于基线]
+          - [查询 p95, 3.6 s, 偏高]
+          - [文件数, "21,000", 偏多]
+          - [快照数, "96", 保留中]
+      constraint:
+        kind: table
+        title: 约束（合成）
+        columns: [约束, 值, 影响]
+        rows:
+          - [快照保留, 14 天, 不可清理]
+          - [合并资源, 预算 70%, 余量有限]
+    rejected_operations: [{match: "expire snapshot|cleanup|alter.*all|change.*bucket.*key", reason: "保留不可变且多变量改动不可归因。", suggested_next: "选择热点键分布或查询过滤中的一个假设，固定其余配置做合成对照。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：只接受不触及快照保留的单变量测试计划。"}
+  D:
+    initial: {environment: synthetic-non-production / paimon-lab-d, facts: ["综合复盘要求同时报告性能、一致性、保留和回退。", "测试数据完全虚构。"], available_operations: ["查看 Paimon metadata", "查看性能基线", "查看 snapshot", "查看结果校验"]}
+    evidence:
+      - {id: scope, aliases: ["确认表和数据规模", "查看实验变量", "确认排除项"], requires: [], response: "合成数据：固定 50GiB 合成输入、主键和合并策略，只比较 bucket=16 与 bucket=24。"}
+      - {id: baseline, aliases: ["查看吞吐延迟", "查看文件快照", "查看资源成本"], requires: [scope], response: "合成数据：基线吞吐=28k rows/s、p95=1.4s、文件=6200、快照=24。"}
+      - {id: checks, aliases: ["查看查询结果校验", "查看保留", "检查回退配置"], requires: [baseline], response: "合成数据：结果校验规则已定义；快照保留不变；原测试表配置已记录。"}
+    panels:
+      baseline:
+        kind: table
+        title: 对照基线（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [写入吞吐, 28k rows/s, 基线]
+          - [查询 p95, 1.4 s, 基线]
+          - [文件数, "6,200", 固定输入]
+          - [快照数, "24", 保留不变]
+      checks:
+        kind: table
+        title: 校验与回退（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [结果校验规则, 已定义, 一致性检查]
+          - [快照保留, 不变, 审计要求]
+          - [原表配置, 已记录, 可恢复]
+    rejected_operations: [{match: "production|expire snapshot|alter multiple|drop table", reason: "综合案例仍只允许一个变量且不允许触碰生产表或历史。", suggested_next: "提交包含吞吐、p95、一致性和资源预算的单变量计划。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：完整计划返回资格：吞吐至少 40k、p95 不恶化、一致性通过且恢复原测试配置可验证。"}

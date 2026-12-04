@@ -1,0 +1,161 @@
+# Fictional, non-production simulation data. Aliases are intents only; nothing executes.
+module_id: LIN-08
+variants:
+  A:
+    initial:
+      environment: 合成非生产环境 / mac-lab-a
+      facts: ["虚构的 reporter 服务尽管 DAC 模式宽松仍收到访问拒绝。"]
+      available_operations: [journalctl, ls_context, ps_context, getenforce]
+    evidence:
+      - id: scope
+        aliases: ["界定访问拒绝范围", "识别 reporter PID", "确认被拒绝路径"]
+        requires: []
+        response: "合成场景：reporter PID 6101 在 12:00 无法读取 /srv/lab/input/report.csv。"
+      - id: denial
+        aliases: ["journalctl", "检查 AVC 拒绝", "读取安全审计"]
+        requires: [scope]
+        response: "合成场景：reporter_t 被拒绝读取目标类型 report_data_t。"
+      - id: labels
+        aliases: ["ls -Z", "ps -Z", "检查 SELinux 上下文"]
+        requires: [scope]
+        response: "合成场景：进程为 reporter_t；文件模式为 0644，但预期输入标签为 reporter_input_t。"
+    panels:
+      denial:
+        kind: table
+        title: 拒绝记录（合成）
+        columns: [对象, 结果, 备注]
+        rows:
+          - [reporter_t, 读取 report_data_t 被拒, 路径 /srv/lab/input/report.csv]
+      labels:
+        kind: table
+        title: 标签核对（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [进程标签, reporter_t, 正常]
+          - [文件标签, report_data_t, 与预期不符]
+          - [预期标签, reporter_input_t, 最小修正目标]
+    rejected_operations:
+      - match: "setenforce 0|disable selinux|chmod 777"
+        reason: "禁用强制模式或放宽 DAC 会绕过已证实的标签不匹配，并违反最小权限原则。"
+        suggested_next: "确认已批准的标签映射，并提出带恢复证据的路径专属测试重新标记方案。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：只有同时具备 reporter 成功读取和无关域拒绝读取测试时，单个沙箱路径重新标记才符合条件。"
+  B:
+    initial:
+      environment: 合成非生产环境 / mac-lab-b
+      facts: ["虚构的 reporter 进程无法建立已批准的出站依赖连接。"]
+      available_operations: [journalctl, ps_context, ss, getenforce]
+    evidence:
+      - id: scope
+        aliases: ["界定连接拒绝范围", "识别进程目标", "确认出站四元组"]
+        requires: []
+        response: "合成场景：reporter PID 6202 需要从 mac-lab-b 连接 catalog-lab.example TCP/9443。"
+      - id: denial
+        aliases: ["journalctl", "检查 name_connect 拒绝", "安全审计"]
+        requires: [scope]
+        response: "合成场景：AVC 显示 reporter_t 被拒绝对端口类型 catalog_port_t 执行 name_connect。"
+      - id: context
+        aliases: ["ps -Z", "ss -lntp", "检查进程和监听器上下文"]
+        requires: [scope]
+        response: "合成场景：reporter 以 reporter_t 运行；仅当策略允许该类型化端口时，catalog 测试服务才可达。"
+    panels:
+      denial:
+        kind: table
+        title: 连接拒绝（合成）
+        columns: [对象, 结果, 备注]
+        rows:
+          - [reporter_t, name_connect 被拒, 目标 catalog_port_t]
+      context:
+        kind: table
+        title: 上下文（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [进程标签, reporter_t, 正常]
+          - [目标端口类型, catalog_port_t, 策略未允许]
+          - [可达性, 策略允许时可达, 需最小规则]
+    rejected_operations:
+      - match: "setenforce 0|disable selinux|allow_all"
+        reason: "全局禁用强制模式或宽泛的允许规则会绕过特定被拒绝的能力。"
+        suggested_next: "提出经审查的、范围狭窄的 reporter_t 到 catalog_port_t 沙箱规则，并进行负向端口测试。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：仅包含策略移除回滚的狭窄连接策略测试符合条件。"
+  C:
+    initial:
+      environment: 合成非生产环境 / mac-lab-c
+      facts: ["受虚构 AppArmor 限制的 exporter 无法写入输出文件。"]
+      available_operations: [journalctl, aa_status, ps_context, ls_context]
+    evidence:
+      - id: scope
+        aliases: ["界定 AppArmor 拒绝范围", "识别 exporter 路径", "确认进程"]
+        requires: []
+        response: "合成场景：exporter PID 6303 写入 /tmp/lab-export.csv，并在 16:00 失败。"
+      - id: denial
+        aliases: ["journalctl", "检查 AppArmor 拒绝", "安全日志"]
+        requires: [scope]
+        response: "合成场景：配置文件 lab.exporter 拒绝对 /tmp/lab-export.csv 执行 write/create。"
+      - id: approved_path
+        aliases: ["aa-status", "检查配置文件", "检查已批准的输出路径"]
+        requires: [scope]
+        response: "合成场景：配置文件允许 /var/lib/lab-exporter/** rw；/tmp 不是已批准的输出位置。"
+    panels:
+      denial:
+        kind: table
+        title: AppArmor 拒绝（合成）
+        columns: [对象, 结果, 备注]
+        rows:
+          - [lab.exporter, write/create 被拒, /tmp/lab-export.csv]
+      approved_path:
+        kind: table
+        title: 路径策略（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [允许路径, /var/lib/lab-exporter/**, 已批准]
+          - [/tmp, 未批准, 应改用批准路径]
+    rejected_operations:
+      - match: "apparmor_parser.*-R|disable.*apparmor|chmod 777"
+        reason: "解除限制或放宽权限会掩盖错误的应用程序路径。"
+        suggested_next: "使用已批准的沙箱输出路径，然后验证成功写入和被拒绝的 /tmp 写入。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：应用程序路径修正只有在包含原始设置恢复以及正向和负向检查时才符合条件。"
+  D:
+    initial:
+      environment: 合成非生产环境 / mac-lab-d
+      facts: ["虚构的审查需要具备正向和负向测试的最小权限 MAC 修复。"]
+      available_operations: [journalctl, ls_context, ps_context, aa_status, getenforce]
+    evidence:
+      - id: scope
+        aliases: ["审查 MAC 范围", "识别进程路径用途", "确认业务需求"]
+        requires: []
+        response: "合成场景：reporter_t 必须读取 mac-lab-d 中一个已批准的报告输入路径。"
+      - id: correlation
+        aliases: ["journalctl", "ps -Z", "ls -Z", "关联拒绝上下文"]
+        requires: [scope]
+        response: "合成场景：带时间戳的拒绝记录将 reporter_t 读取尝试与文件类型 report_data_t 相关联。"
+      - id: alternative
+        aliases: ["检查预期标签", "审查配置文件策略", "检查已批准的映射"]
+        requires: [scope]
+        response: "合成场景：预期类型为 reporter_input_t；不需要更宽泛的能力。"
+    panels:
+      correlation:
+        kind: table
+        title: 拒绝关联（合成）
+        columns: [对象, 结果, 备注]
+        rows:
+          - [reporter_t, 读取 report_data_t 被拒, 时间戳关联]
+      alternative:
+        kind: table
+        title: 最小修正（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [预期类型, reporter_input_t, 路径专属]
+          - [更宽能力, 不需要, 最小权限]
+    rejected_operations:
+      - match: "setenforce 0|disable.*apparmor|audit2allow.*unreviewed"
+        reason: "全局禁用或未经审查的生成策略超出了最小权限审查范围。"
+        suggested_next: "编写路径/类型专属的沙箱提案，并包含无关路径拒绝测试。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：审查仅接受最小标签/策略变更，并明确恢复策略或标签。"

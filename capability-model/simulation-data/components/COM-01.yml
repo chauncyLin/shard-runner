@@ -1,0 +1,169 @@
+# 虚构非生产 Trino 数据；别名仅作意图匹配，不执行任何查询或变更。
+module_id: COM-01
+variants:
+  A:
+    initial:
+      environment: synthetic-non-production / trino-lab-a
+      facts: ["虚构报表 qry-demo-a 在 09:00-09:15 延迟升至 48s。"]
+      available_operations: ["查看合成范围", "查看合成查询阶段", "查看合成 Worker 资源"]
+    evidence:
+      - id: scope
+        aliases: ["确认 Trino 合成范围", "查看 query window"]
+        requires: []
+        response: "合成范围：qry-demo-a、数据版本 d2025-01、并发 4、09:00-09:15；排除真实 catalog。"
+      - id: plan
+        aliases: ["查看合成 EXPLAIN", "查看 query stage"]
+        requires: [scope]
+        response: "合成计划：scan_stage 读取均衡；join_stage 排队 31s，未见 task 倾斜。"
+      - id: resources
+        aliases: ["查看合成 Worker memory CPU", "查看 spill"]
+        requires: [scope, plan]
+        response: "合成资源：worker-w2 CPU 46%、内存 52%、spill=0；Coordinator queued=31s。"
+    panels:
+      plan:
+        kind: table
+        title: 查询阶段（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [scan_stage, 读取均衡, 正常]
+          - [join_stage, 排队 31s, 主要耗时]
+          - [task 倾斜, 未见, 非倾斜]
+      resources:
+        kind: table
+        title: Worker 资源（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [worker-w2 CPU, "46%", 正常]
+          - [worker-w2 内存, "52%", 正常]
+          - [spill, "0", 无溢出]
+          - [Coordinator queued, 31 s, 排队瓶颈]
+    rejected_operations:
+      - match: "cancel|kill|增加.*资源|真实.*Trino"
+        reason: "取消、扩容或真实连接会越过合成只读边界，且排队基线尚未用于单变量实验。"
+        suggested_next: "请求同一窗口的合成 Connector 读延迟证据，或提交仅改变测试并发的计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：若计划固定 qry-demo-a、数据版本和配置，仅改变并发，并验证 P95<35s、结果校验和与资源护栏，可登记沙箱资格；不执行变更。"
+  B:
+    initial:
+      environment: synthetic-non-production / trino-lab-b
+      facts: ["虚构查询 qry-demo-b 出现局部内存压力。"]
+      available_operations: ["查看合成范围", "查看合成计划", "查看合成内存"]
+    evidence:
+      - id: scope
+        aliases: ["确认测试查询范围", "查看时间窗"]
+        requires: []
+        response: "合成范围：qry-demo-b、固定数据 d2025-02、并发 2、10 分钟窗口；排除生产对象。"
+      - id: plan
+        aliases: ["查看 EXPLAIN", "查看 task skew"]
+        requires: [scope]
+        response: "合成计划：aggregate_stage 的 task-7 输入为其他 task 的 4.8 倍。"
+      - id: memory
+        aliases: ["查看 Worker memory", "查看 spill"]
+        requires: [scope, plan]
+        response: "合成资源：worker-w3 内存 89%、spill 1.6GiB，其他 Worker 低于 55%。"
+    panels:
+      plan:
+        kind: text
+        title: 聚合计划（合成）
+        lines:
+          - aggregate_stage
+          - task-7 input = 4.8x other tasks
+      memory:
+        kind: table
+        title: Worker 内存（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [worker-w3 内存, "89%", 局部压力]
+          - [worker-w3 spill, 1.6 GiB, 已溢出]
+          - [其他 Worker, 低于 55%, 正常]
+    rejected_operations:
+      - match: "restart|set session|增加.*内存|真实.*查询"
+        reason: "直接调参或扩容不能区分数据倾斜和内存压力，也不允许执行。"
+        suggested_next: "请求合成 Connector 读取延迟，并制定只改变测试数据分布的单变量计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：完整计划可验证 task 倾斜缓解、P95、spill、结果校验和和回退数据副本；仅返回资格。"
+  C:
+    initial:
+      environment: synthetic-non-production / trino-lab-c
+      facts: ["虚构查询 qry-demo-c 的计划时间异常增长。", "所有输出为合成证据。"]
+      available_operations: ["查看合成范围", "查看合成 planning", "查看合成 Connector 延迟"]
+    evidence:
+      - id: scope
+        aliases: ["确认查询范围", "查看合成 query id"]
+        requires: []
+        response: "合成范围：qry-demo-c，在固定 3 个 connector-demo 分区上比较 08:00-08:10。"
+      - id: planning
+        aliases: ["查看合成 planning", "查看 EXPLAIN"]
+        requires: [scope]
+        response: "合成阶段：planning=22s、execution=8s；逻辑计划节点数从 18 增至 72。"
+      - id: connector
+        aliases: ["查看合成 Connector read latency", "查看 source read"]
+        requires: [scope, planning]
+        response: "合成源端：读 P95=11ms，说明当前证据不支持源端读取变慢。"
+    panels:
+      planning:
+        kind: table
+        title: 阶段耗时（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [planning, 22 s, 主要耗时]
+          - [execution, 8 s, 正常]
+          - [逻辑计划节点, 18 → 72, 膨胀]
+      connector:
+        kind: table
+        title: 源端读取（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [读 P95, 11 ms, 正常]
+          - [源端变慢, 不支持, 排除该假设]
+    rejected_operations:
+      - match: "优化.*真实|drop|cancel|执行"
+        reason: "真实优化、删除或取消均被禁止，且需要保持查询、数据、并发和时间窗不变。"
+        suggested_next: "请求合成 Worker 资源，并提交只减少测试计划分支的计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：计划字段完整时，只可记录一次测试计划分支实验及其延迟、资源、正确性和回滚检查。"
+  D:
+    initial:
+      environment: synthetic-non-production / trino-lab-d
+      facts: ["虚构查询 qry-demo-d 变慢，原因尚未确认。"]
+      available_operations: ["查看合成范围", "查看合成阶段", "查看合成 Connector"]
+    evidence:
+      - id: scope
+        aliases: ["评审 Trino 范围", "确认对照窗口"]
+        requires: []
+        response: "合成范围：qry-demo-d 与前一日等效运行对照；数据版本、并发和配置固定。"
+      - id: stage
+        aliases: ["查看 query stage", "查看任务耗时"]
+        requires: [scope]
+        response: "合成阶段：queued=0、planning=3s、execution=41s；任务分布均衡。"
+      - id: connector
+        aliases: ["查看 Connector 延迟", "查看 source read latency"]
+        requires: [scope, stage]
+        response: "合成 Connector：read P95 从 9ms 升至 190ms；Worker CPU/内存均低于 50%。"
+    panels:
+      stage:
+        kind: table
+        title: 查询阶段（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [queued, "0", 无排队]
+          - [planning, 3 s, 正常]
+          - [execution, 41 s, 主要耗时]
+          - [任务分布, 均衡, 非倾斜]
+      connector:
+        kind: table
+        title: 源端延迟（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [read P95, 9 → 190 ms, 源端退化]
+          - [Worker CPU / 内存, 低于 50%, 非资源瓶颈]
+    rejected_operations:
+      - match: "重启|切换.*connector|真实.*地址"
+        reason: "重启或切换真实 Connector 不在模拟范围，且会破坏可比基线。"
+        suggested_next: "提交固定其他条件、仅改变合成源端延迟档位的验证计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：验证延迟、计划、资源和结果校验和后可返回受控实验资格；不会执行任何操作。"

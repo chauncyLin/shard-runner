@@ -1,0 +1,99 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-09
+variants:
+  A:
+    initial: {environment: 合成非生产环境 / monitor-lab-a, facts: ["虚构作业成功率下降。", "仅使用测试接收端。"], available_operations: [查看成功率, 查看基线, 查看告警规则]}
+    evidence:
+      - {id: scope, aliases: [确认 job 环境 receiver run ID, 界定标签范围], requires: [], response: "合成 job-m-a，env=test，receiver=synthetic-receiver-a，run-a。"}
+      - {id: baseline, aliases: [查看成功率基线, 查看分母和窗口], requires: [scope], response: "合成 30 分钟基线为 99.5%（199/200），当前为 94%（94/100）。"}
+      - {id: rule, aliases: [查看 alert rule, 查看阈值与路由], requires: [scope, baseline], response: "合成规则：30 分钟低于 97% 触发，仅路由测试接收端。"}
+    panels:
+      baseline:
+        kind: table
+        title: 成功率对照（合成）
+        columns: [窗口, 成功率, 样本]
+        rows:
+          - [30 分钟基线, "99.5%", 199/200]
+          - [当前, "94%", 94/100]
+      rule:
+        kind: table
+        title: 规则设计（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [阈值, 30 分钟 < 97%, 趋势与即时共用]
+          - [路由, 仅测试接收端, synthetic-receiver-a]
+    rejected_operations:
+      - {match: "发送生产通知|只看单点值|修改真实规则", reason: "告警必须有标签范围、分母、窗口和测试闭环。", suggested_next: "查看合成 firing 与 resolved 状态。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许测试规则阈值，须验证测试路由、恢复和规则移除。"}
+  B:
+    initial: {environment: 合成非生产环境 / monitor-lab-b, facts: ["虚构时长趋势劣化。", "成功率仍在基线内。"], available_operations: [查看 duration, 查看队列, 查看资源利用率]}
+    evidence:
+      - {id: scope, aliases: [确认作业和时间窗, 查看指标标签], requires: [], response: "合成 job-m-b 的 7 天同口径窗口已固定。"}
+      - {id: duration, aliases: [查看时长基线, 查看 P95], requires: [scope], response: "合成 P95 从 18 分钟升至 31 分钟；成功率保持 99.6%。"}
+      - {id: queue_resource, aliases: [查看队列时间, 查看资源利用率], requires: [scope, duration], response: "合成队列等待从 2 分钟升至 13 分钟，CPU 利用率未升高。"}
+    panels:
+      duration:
+        kind: table
+        title: 时长趋势（合成）
+        columns: [指标, 基线, 当前]
+        rows:
+          - [P95, 18 分钟, 31 分钟]
+          - [成功率, "99.6%", "99.6%"]
+      queue_resource:
+        kind: table
+        title: 队列与资源（合成）
+        columns: [指标, 基线, 当前]
+        rows:
+          - [队列等待, 2 分钟, 13 分钟]
+          - [CPU 利用率, "-", 未升高]
+    rejected_operations:
+      - {match: "按失败告警|立即扩容|生产通知", reason: "这是趋势与队列现象，不能用即时失败规则或未验证扩容处理。", suggested_next: "定义合成趋势阈值和观察窗口。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可测试一个时长趋势规则，并验证去重、恢复和移除。"}
+  C:
+    initial: {environment: 合成非生产环境 / monitor-lab-c, facts: ["虚构告警重复发送。", "测试接收端可查询。"], available_operations: [查看 route, 查看 deduplication, 查看 firing]}
+    evidence:
+      - {id: scope, aliases: [确认 receiver 与标签, 界定规则范围], requires: [], response: "合成 receiver-c 仅接收 run-c 和 env=test 标签。"}
+      - {id: events, aliases: [查看 firing 事件, 查看路由], requires: [scope], response: "合成同一告警在 10 分钟内发送 6 次。"}
+      - {id: dedup, aliases: [查看 deduplication, 查看 suppression], requires: [scope, events], response: "合成规则缺少 group key；抑制条件未配置。"}
+    panels:
+      events:
+        kind: table
+        title: 通知事件（合成）
+        columns: [对象, 次数, 窗口]
+        rows:
+          - [同一告警, 6 次, 10 分钟]
+      dedup:
+        kind: table
+        title: 去重与抑制（合成）
+        columns: [对象, 状态, 影响]
+        rows:
+          - [group key, 缺失, 无法聚合]
+          - [抑制, 未配置, 重复发送]
+    rejected_operations:
+      - {match: "关闭全部告警|发送真实通知|删除生产规则", reason: "应限定测试规则并验证去重，而不是移除保护。", suggested_next: "查看合成 resolved 事件并提出单一 group key 测试。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许验证一个去重键，须检查仅一条测试通知和 resolved。"}
+  D:
+    initial: {environment: 合成非生产环境 / monitor-lab-d, facts: ["虚构容量预警需区分症状与原因。", "无真实接收端。"], available_operations: [查看 utilization, 查看 queue, 查看成功率]}
+    evidence:
+      - {id: scope, aliases: [确认环境与 job, 界定指标范围], requires: [], response: "合成 job-m-d 在 env=test，观察窗 60 分钟。"}
+      - {id: metrics, aliases: [查看资源利用率, 查看队列时间], requires: [scope], response: "合成内存利用率 88%，队列等待 11 分钟，CPU 42%。"}
+      - {id: outcome, aliases: [查看成功率和时长, 查看基线], requires: [scope, metrics], response: "合成成功率 99%，P95 时长比基线高 20%。"}
+    panels:
+      metrics:
+        kind: table
+        title: 资源信号（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [内存利用率, "88%", 偏高]
+          - [队列等待, 11 分钟, 偏高]
+          - [CPU, "42%", 正常]
+      outcome:
+        kind: table
+        title: 业务结果（合成）
+        columns: [指标, 值, 对照]
+        rows:
+          - [成功率, "99%", 基线内]
+          - [P95 时长, 高于基线 20%, 趋势劣化]
+    rejected_operations:
+      - {match: "单指标定根因|生产升级|真实通知", reason: "容量信号需要基线和多指标解释，禁止真实发布。", suggested_next: "建立合成容量预警阈值并指定测试接收端。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：须验证标签范围、窗口、firing、resolved 和规则移除。"}

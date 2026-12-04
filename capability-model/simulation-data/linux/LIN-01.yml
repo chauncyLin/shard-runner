@@ -1,0 +1,168 @@
+# 虚构的非生产模拟数据。别名仅按意图匹配；不会执行任何操作。
+module_id: LIN-01
+variants:
+  A:
+    initial:
+      environment: synthetic-non-production / perf-lab-a
+      facts: ["虚构的 8-vCPU ETL 节点；批处理时长在 10:00-10:30 从 20m 增至 65m。"]
+      available_operations: [top, vmstat, iostat, sar, ps]
+    evidence:
+      - id: scope
+        aliases: ["确认 ETL 范围", "ps -ef", "受影响的作业和时间窗口"]
+        requires: []
+        response: "模拟数据：perf-lab-a 上的 etl-demo PID 4242；输入规模相同；受影响窗口为 10:00-10:30。"
+      - id: cpu
+        aliases: ["top", "top -b -n 3", "检查 CPU 消耗进程"]
+        requires: [scope]
+        response: "模拟数据 10:05-10:20：etl-demo 使用 690% CPU；用户 CPU 为 94%；iowait 为 1%。"
+      - id: scheduler
+        aliases: ["vmstat 1 5", "检查运行队列和交换"]
+        requires: [scope]
+        response: "模拟数据：r=13-16，b=0，si/so=0，us=92-96，wa=1-2。"
+    panels:
+      cpu:
+        kind: table
+        title: CPU 消耗（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [etl-demo, 690% CPU, 主要消耗者]
+          - [用户 CPU, "94%", 饱和]
+          - [iowait, "1%", 非 I/O 等待]
+      scheduler:
+        kind: table
+        title: 运行队列（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [r, 13-16, 排队偏高]
+          - [b, "0", 无阻塞]
+          - [si/so, "0", 无换页]
+    rejected_operations:
+      - match: "restart|add memory|sysctl -w"
+        reason: "未经范围限定的变更会破坏基线；尚未安全地验证 CPU 争用。"
+        suggested_next: "请求同一窗口的设备证据，然后提交仅限沙箱的计划。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "模拟计划结果：当所有字段均指向 perf-lab-a 和一次 ETL 测试时，可进行并行度实验；不会发生配置变更。"
+  B:
+    initial:
+      environment: synthetic-non-production / perf-lab-b
+      facts: ["虚构的 8-vCPU ETL 节点负载高且批处理缓慢；不假定 CPU 是原因。"]
+      available_operations: [top, vmstat, iostat, findmnt, ps]
+    evidence:
+      - id: scope
+        aliases: ["确认 ETL 范围", "ps", "识别受影响的挂载点"]
+        requires: []
+        response: "模拟数据：etl-demo PID 4310 在 10:00-10:30 期间写入 /sandbox/data。"
+      - id: wait
+        aliases: ["vmstat 1 5", "检查 I/O 等待"]
+        requires: [scope]
+        response: "模拟数据：r=2-3，b=9-13，us=31%，wa=58-64%，si/so=0。"
+      - id: device
+        aliases: ["iostat -x 1 3", "检查设备延迟"]
+        requires: [scope]
+        response: "模拟数据：支撑 /sandbox/data 的 vdb 利用率为 99%，await 为 420ms；其他设备正常。"
+    panels:
+      wait:
+        kind: table
+        title: 等待与阻塞（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [r, 2-3, 正常运行]
+          - [b, 9-13, 阻塞偏高]
+          - [wa, 58-64%, I/O 等待为主]
+      device:
+        kind: table
+        title: 设备延迟（合成）
+        columns: [设备, 利用率, await]
+        rows:
+          - [vdb, "99%", 420 ms]
+          - [其他设备, 正常, 基线]
+    rejected_operations:
+      - match: "systemctl restart|rm |add CPU"
+        reason: "重启或删除数据无法确定 I/O 来源，且超出诊断范围。"
+        suggested_next: "请求进程到挂载点的映射，并比较已获批准的沙箱工作负载。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "模拟计划结果：只有在对 vdb 延迟和 65m 时长建立基线后，才能记录单作业批大小测试。"
+  C:
+    initial:
+      environment: synthetic-non-production / perf-lab-c
+      facts: ["虚构的批处理延迟增加，但可用内存似乎较低；仅凭此无法得出结论。"]
+      available_operations: [free, vmstat, sar, top, journalctl]
+    evidence:
+      - id: scope
+        aliases: ["确认工作负载窗口", "识别 ETL PID", "界定事件范围"]
+        requires: []
+        response: "模拟数据：etl-demo PID 4388 仅在 10:00-10:30 期间变慢；正常时长为 20m。"
+      - id: memory
+        aliases: ["free -m", "检查内存", "top memory"]
+        requires: [scope]
+        response: "模拟数据：32GiB 中 MemAvailable=620MiB；页面缓存=18GiB；etl-demo RSS 稳定在 3.1GiB。"
+      - id: paging
+        aliases: ["vmstat 1 5", "sar -W", "检查交换活动"]
+        requires: [scope]
+        response: "模拟数据：si=0、so=0，且 sar 报告受影响窗口内没有交换活动。"
+    panels:
+      memory:
+        kind: table
+        title: 内存构成（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [MemAvailable, 620 MiB, 可用内存偏低]
+          - [页面缓存, 18 GiB, 可回收]
+          - [etl-demo RSS, 3.1 GiB, 稳定]
+      paging:
+        kind: table
+        title: 换页证据（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [si/so, "0", 无换页]
+          - [交换活动, 无, 不支持内存压力结论]
+    rejected_operations:
+      - match: "swapoff|drop_caches|increase memory"
+        reason: "当前事实无法证明存在内存压力；这些操作会改变基线。"
+        suggested_next: "收集设备等待和进程状态证据，或说明根因仍未得到证实。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "模拟计划结果：在出现分页或有界且可复现的压力信号前，内存调优仍会被拒绝。"
+  D:
+    initial:
+      environment: synthetic-non-production / perf-lab-d
+      facts: ["虚构的评审案例：高负载与缓慢的 ETL 批处理同时发生；多个信号需要关联分析。"]
+      available_operations: [sar, top, vmstat, iostat, ps]
+    evidence:
+      - id: scope
+        aliases: ["评审范围", "确认时间对齐", "受影响的作业"]
+        requires: []
+        response: "模拟数据：比较对象为 09:50-10:30 与等效的先前沙箱运行。"
+      - id: cpu_history
+        aliases: ["sar -u", "历史 CPU 基线", "top"]
+        requires: [scope]
+        response: "模拟数据：用户 CPU 从 45% 升至 91%；etl-demo 是最大的 CPU 消耗进程。"
+      - id: exclusion
+        aliases: ["vmstat", "iostat -x", "检查交换和设备等待"]
+        requires: [scope]
+        response: "模拟数据：交换未激活；vdb await 保持在 6-9ms，iowait 持续低于 2%。"
+    panels:
+      cpu_history:
+        kind: table
+        title: CPU 基线对照（合成）
+        columns: [指标, 基线, 当前]
+        rows:
+          - [用户 CPU, "45%", "91%"]
+          - [最大消耗进程, "-", etl-demo]
+      exclusion:
+        kind: table
+        title: 排除项（合成）
+        columns: [检查, 结果, 判断]
+        rows:
+          - [swap, 未激活, 排除换页]
+          - [vdb await, 6-9 ms, 设备正常]
+          - [iowait, 低于 2%, 排除 I/O 等待]
+    rejected_operations:
+      - match: "resize|reboot|sysctl -w"
+        reason: "评审场景需要有界假设和验证计划，而不是基础设施变更。"
+        suggested_next: "提交单变量 ETL 并行度实验，并设置时长、错误率和 CPU 护栏。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "模拟计划结果：提供全部五项计划字段后，评审接受仅限沙箱的并行度试验。"

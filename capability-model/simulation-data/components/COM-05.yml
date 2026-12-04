@@ -1,0 +1,103 @@
+# 虚构非生产 MySQL/PostgreSQL 数据；不执行 SQL、故障切换或复制变更。
+module_id: COM-05
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / db-lab-a", facts: ["虚构 pg-demo-a 回放延迟增加。"], available_operations: ["查看合成复制", "查看合成备份", "查看合成资源"]}
+    evidence:
+      - {id: scope, aliases: ["确认数据库范围", "查看产品版本与延迟口径"], requires: [], response: "合成范围：PostgreSQL-demo 16、replica-demo-a、LSN 窗口 10 分钟；排除真实库。"}
+      - {id: replication, aliases: ["查看 replication position", "查看 receiver replay"], requires: [scope], response: "合成复制：receive lag=2s、replay lag=94s，transport 正常。"}
+      - {id: recovery, aliases: ["查看 backup PITR", "查看 CPU I-O"], requires: [scope, replication], response: "合成前提：备份 restore-demo-a 通过校验；replica CPU 31%、I/O 等待 4%。"}
+    panels:
+      replication:
+        kind: table
+        title: 复制进度（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [receive lag, 2 s, 正常]
+          - [replay lag, 94 s, 回放瓶颈]
+          - [transport, 正常, 非网络问题]
+      recovery:
+        kind: table
+        title: 资源与恢复（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [replica CPU, "31%", 正常]
+          - [I/O 等待, "4%", 正常]
+          - [restore-demo-a, 校验通过, 可恢复]
+    rejected_operations:
+      - {match: "failover|清理.*复制|执行.*SQL|真实.*连接", reason: "故障切换、复制清理和 SQL 执行被禁止；恢复前提只能用于模拟验证。", suggested_next: "请求合成锁和事务证据，或提交只改变测试回放负载的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划需固定版本、测试副本和负载，验证复制、查询、备份恢复与回退；不会执行。"}
+  B:
+    initial: {environment: "synthetic-non-production / db-lab-b", facts: ["虚构 mysql-demo-b 查询计划退化。", "只返回合成 EXPLAIN。"], available_operations: ["查看合成 EXPLAIN", "查看合成统计", "查看合成锁"]}
+    evidence:
+      - {id: scope, aliases: ["确认测试库范围", "查看合成查询窗口"], requires: [], response: "合成范围：MySQL-demo 8、db-demo-b、q-demo-b、固定快照和并发 2。"}
+      - {id: plan, aliases: ["查看 EXPLAIN", "查看 index statistics"], requires: [scope], response: "合成计划：全表扫描 28M 行；统计信息时间戳落后 21 天。"}
+      - {id: lock, aliases: ["查看 lock transaction", "查看 CPU I-O"], requires: [scope, plan], response: "合成锁：无等待；CPU 38%、I/O 19%，支持计划候选而非锁竞争。"}
+    panels:
+      plan:
+        kind: table
+        title: 执行计划（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [访问方式, 全表扫描 28M 行, 低效]
+          - [统计信息, 落后 21 天, 计划误判]
+      lock:
+        kind: table
+        title: 锁与资源（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [锁等待, 无, 排除锁竞争]
+          - [CPU, "38%", 正常]
+          - [I/O, "19%", 正常]
+    rejected_operations:
+      - {match: "create index|analyze|alter|真实.*SQL", reason: "索引或统计修改不能执行，且必须先在测试数据库建立单变量基线。", suggested_next: "请求合成备份可恢复性，并提交只改变测试索引存在性的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅可记录测试索引实验，须验证计划、P95、写入影响、复制、恢复和移除索引回滚。"}
+  C:
+    initial: {environment: "synthetic-non-production / db-lab-c", facts: ["虚构 mysql-demo-c 有锁竞争。"], available_operations: ["查看合成范围", "查看合成锁", "查看合成复制"]}
+    evidence:
+      - {id: scope, aliases: ["确认事务范围", "查看合成测试副本"], requires: [], response: "合成范围：db-demo-c、事务 tx-demo-c、12:00-12:10 与 test-replica-c。"}
+      - {id: locks, aliases: ["查看 lock transaction", "查看阻塞链"], requires: [scope], response: "合成锁：tx-demo-c 等待 metadata lock 46s，阻塞者为长读事务。"}
+      - {id: health, aliases: ["查看 replication", "查看 backup PITR"], requires: [scope, locks], response: "合成健康：lag=1s、备份校验通过，未见复制风险。"}
+    panels:
+      locks:
+        kind: table
+        title: 锁等待（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [tx-demo-c, 等待 metadata lock 46 s, 阻塞]
+          - [阻塞者, 长读事务, 根因候选]
+      health:
+        kind: table
+        title: 复制与备份（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [replication lag, 1 s, 正常]
+          - [备份校验, 通过, 可恢复]
+    rejected_operations:
+      - {match: "kill.*session|commit|rollback|真实.*事务", reason: "终止或提交真实事务不允许，且会破坏锁竞争基线。", suggested_next: "请求合成执行计划，并提交只改变测试事务持续时间的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：资格计划必须验证锁等待、查询正确性、复制和恢复，并明确撤回测试事务。"}
+  D:
+    initial: {environment: "synthetic-non-production / db-lab-d", facts: ["虚构副本传输延迟与资源波动并存。"], available_operations: ["查看合成位置", "查看合成资源", "查看合成备份"]}
+    evidence:
+      - {id: scope, aliases: ["评审复制范围", "确认 lag 定义"], requires: [], response: "合成范围：replica-demo-d、binlog/LSN 口径和 15 分钟对照窗口。"}
+      - {id: position, aliases: ["查看 replication position", "查看 receiver replay"], requires: [scope], response: "合成位置：receive lag=71s、replay lag=4s，显示传输候选。"}
+      - {id: resource, aliases: ["查看 CPU I-O", "查看 backup PITR"], requires: [scope, position], response: "合成资源：网络队列升高；CPU/I-O 正常，备份恢复演练可用。"}
+    panels:
+      position:
+        kind: table
+        title: 复制位置（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [receive lag, 71 s, 传输候选]
+          - [replay lag, 4 s, 回放正常]
+      resource:
+        kind: table
+        title: 资源与恢复（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [网络队列, 升高, 传输变慢候选]
+          - [CPU / I-O, 正常, 排除资源瓶颈]
+          - [备份恢复演练, 可用, 回退前提]
+    rejected_operations:
+      - {match: "failover|重启|修改.*复制|真实", reason: "直接切换或修改复制超出安全边界，且未完成单变量验证。", suggested_next: "提交仅改变合成网络延迟档位的计划，验证 position、查询和恢复。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：完整计划可返回资格，包含复制、查询、备份恢复、停止阈值和恢复原档位。"}

@@ -1,0 +1,98 @@
+# 虚构的非生产模拟数据。别名仅按意图匹配；不会运行任何批处理。
+module_id: LIN-05
+variants:
+  A:
+    initial: {environment: synthetic-non-production / batch-lab-a, facts: ["虚构的 QA 标记作业预期处理 20 个对象。"], available_operations: [input_manifest, validate_candidates, dry_run, approval_record]}
+    evidence:
+      - {id: input, aliases: ["检查输入清单", "检查环境列", "显示源校验和"], requires: [], response: "模拟数据：版本化 CSV 有 20 行，但每一行的 environment 都拼写为 qaa。"}
+      - {id: validation, aliases: ["验证候选项", "检查模式", "候选项验证"], requires: [input], response: "模拟数据：严格验证器因环境未知拒绝全部 20 行；candidate_count=0。"}
+      - {id: dry_run, aliases: ["试运行", "预览目标 ID", "显示候选数量"], requires: [validation], response: "模拟数据：由于存在验证失败，dry-run 被阻止；不会生成目标列表。"}
+    panels:
+      input:
+        kind: table
+        title: 输入清单（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [CSV 行数, "20", 预期 20]
+          - [environment, qaa, 未知环境]
+      validation:
+        kind: table
+        title: 验证结果（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [严格验证, 拒绝全部 20 行, 未知环境]
+          - [candidate_count, "0", 安全失败]
+    rejected_operations: [{match: "execute|ignore.*environment|default.*qa", reason: "空候选集或环境未知的候选集必须安全失败，不能回退到默认值。", suggested_next: "在测试工作流中修正版本化输入，并在批准前重新运行验证。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：只有修正后的不可变输入加上 expected_count=20 才能进入模拟批准门。"}
+  B:
+    initial: {environment: synthetic-non-production / batch-lab-b, facts: ["虚构的 QA 作业预期 12 个稳定 ID；名称前缀过滤器返回 1,204 个候选项。"], available_operations: [input_manifest, validate_candidates, dry_run, approval_record]}
+    evidence:
+      - {id: input, aliases: ["检查输入", "显示预期 ID", "输入校验和"], requires: [], response: "模拟数据：获批准输入列出 12 个不可变 qa 对象 ID 和 expected_count=12。"}
+      - {id: filter, aliases: ["检查过滤器", "验证候选选择器", "显示匹配规则"], requires: [input], response: "模拟数据：拟议选择器是名称前缀 report-，没有 environment 或 ID 交集。"}
+      - {id: dry_run, aliases: ["试运行", "预览候选项", "候选数量"], requires: [filter], response: "模拟数据：dry-run 在 qa 和虚构的 prod-lab 命名空间中产生 1,204 个目标。"}
+    panels:
+      input:
+        kind: table
+        title: 批准输入（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [allowlist, 12 个 qa ID, 不可变]
+          - [expected_count, "12", 预期]
+      filter:
+        kind: table
+        title: 选择器（合成）
+        columns: [对象, 规则, 风险]
+        rows:
+          - [名称前缀, report-, 无 environment 交集]
+          - [dry-run 候选, "1,204", 含 prod-lab 命名空间]
+    rejected_operations: [{match: 'execute|increase concurrency|report-\*', reason: "候选集超过获批准的最大值，且包含范围外命名空间。", suggested_next: "将稳定 ID 与 environment=qa 相交，并将唯一列表与 12-item allowlist 比较。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：只有 candidate_count 等于 12 且每个目标都哈希到获批准 allowlist 时，批准才会解除拒绝。"}
+  C:
+    initial: {environment: synthetic-non-production / batch-lab-c, facts: ["虚构的批处理存在重复 ID 和可能的部分失败路径。"], available_operations: [input_manifest, validate_candidates, dry_run, result_schema]}
+    evidence:
+      - {id: input, aliases: ["检查输入行", "检查重复项", "验证 ID"], requires: [], response: "模拟数据：24 个输入行包含两个重复 ID 和一个格式错误 ID；预期唯一数量为 21。"}
+      - {id: validation, aliases: ["验证候选项", "显示拒绝报告", "检查唯一性"], requires: [input], response: "模拟数据：验证器拒绝三行；剩余 21 个有效稳定 ID，均在 qa 范围内。"}
+      - {id: result_contract, aliases: ["检查结果模式", "检查失败处理", "执行记录"], requires: [validation], response: "模拟数据：拟议作业没有执行 ID、逐项结果、快速失败规则或记录的撤销记录。"}
+    panels:
+      input:
+        kind: table
+        title: 输入质量（合成）
+        columns: [对象, 数量, 备注]
+        rows:
+          - [输入行, "24", 含异常]
+          - [重复 ID, "2", 需处理]
+          - [格式错误, "1", 需拒绝]
+          - [预期唯一, "21", 基线]
+      validation:
+        kind: table
+        title: 验证结果（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [拒绝行, "3", 重复与格式错误]
+          - [有效 ID, "21", 全部 qa]
+    rejected_operations: [{match: "execute|continue on error|retry all", reason: "没有逐项结果和停止逻辑，部分失败就无法审计或安全撤销。", suggested_next: "定义执行 ID、快速失败分类和可逆的逐项测试记录。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：在解决重复项、无效 ID 和撤销证据前，批处理执行仍仅限模拟且被拒绝。"}
+  D:
+    initial: {environment: synthetic-non-production / batch-lab-d, facts: ["虚构的审计评审针对 20 个 QA 对象的拟议批处理计划。"], available_operations: [input_manifest, validate_candidates, dry_run, approval_record]}
+    evidence:
+      - {id: input, aliases: ["评审输入哈希", "检查 allowlist", "输入清单"], requires: [], response: "模拟数据：存在不可变输入哈希和 20 个 qa ID；已记录脚本版本。"}
+      - {id: dry_run, aliases: ["评审试运行", "候选项预览", "验证数量"], requires: [input], response: "模拟数据：dry-run 恰好返回 20 个唯一 qa ID，但缺少人工批准记录。"}
+      - {id: audit_gap, aliases: ["评审执行计划", "检查停止和回滚", "检查结果记录"], requires: [dry_run], response: "模拟数据：计划缺少最大目标数、失败停止规则和逐项撤销证据。"}
+    panels:
+      dry_run:
+        kind: table
+        title: 试运行（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [候选目标, 20 个唯一 qa ID, 与预期一致]
+          - [人工批准, 缺失, 阻断执行]
+      audit_gap:
+        kind: table
+        title: 审计缺口（合成）
+        columns: [对象, 状态, 影响]
+        rows:
+          - [最大目标数, 未定义, 无法限制范围]
+          - [失败停止规则, 未定义, 部分失败风险]
+          - [逐项撤销证据, 未定义, 不可回退]
+    rejected_operations: [{match: "execute|approve automatically|skip rollback", reason: "匹配的 dry-run 不能取代明确批准、停止条件和撤销方法。", suggested_next: "添加批准身份、目标上限、快速失败行为和逐项结果/rollback 字段。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：仅当五个字段都引用冻结的 20-ID 输入和明确批准时，审计才接受该结构。"}

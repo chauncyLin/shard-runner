@@ -1,0 +1,106 @@
+# 虚构非生产 Nebula Graph 数据；不执行 topology、space 或节点变更。
+module_id: COM-07
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / graph-lab-a", facts: ["虚构 space-demo-a 查询变慢。"], available_operations: ["查看合成 topology", "查看合成 PROFILE", "查看合成副本"]}
+    evidence:
+      - {id: scope, aliases: ["确认 Nebula 范围", "查看合成 space 阶段"], requires: [], response: "合成范围：space-demo-a、stage-demo-1、固定图快照和 10 分钟窗口；排除真实节点。"}
+      - {id: profile, aliases: ["查看 EXPLAIN PROFILE", "查看查询扇出"], requires: [scope], response: "合成 PROFILE：traversal fan-out=38k，P95=12s；索引命中率低。"}
+      - {id: replicas, aliases: ["查看 partition replica", "查看 node health"], requires: [scope, profile], response: "合成副本：24/24 健康；节点 CPU 41%，容量余量 46%。"}
+    panels:
+      profile:
+        kind: table
+        title: 查询 PROFILE（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [traversal fan-out, 38k, 扇出过大]
+          - [P95, 12 s, 偏高]
+          - [索引命中率, 低, 可能放大扫描]
+      replicas:
+        kind: table
+        title: 副本与节点（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [副本健康, 24/24, 正常]
+          - [节点 CPU, "41%", 正常]
+          - [容量余量, "46%", 充足]
+    rejected_operations:
+      - {match: "expand|add host|change.*topology|真实.*Nebula", reason: "扩容或拓扑变更不允许执行，当前证据更支持查询扇出候选。", suggested_next: "请求合成 leader 分布，并提交只改变测试遍历深度的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划可验证 P95、结果校验和、副本和容量，且撤回测试遍历深度；不会执行查询。"}
+  B:
+    initial: {environment: "synthetic-non-production / graph-lab-b", facts: ["虚构 space-demo-b 容量逼近护栏。", "不扩容。"], available_operations: ["查看合成 capacity", "查看合成 topology", "查看合成副本"]}
+    evidence:
+      - {id: scope, aliases: ["确认容量范围", "查看批准节点阶段"], requires: [], response: "合成范围：space-demo-b、node-demo-1 至 node-demo-3、仅 stage-demo-2。"}
+      - {id: capacity, aliases: ["查看 capacity trend", "查看容量余量"], requires: [scope], response: "合成容量：14 天趋势从 58% 至 83%，预计 9 天达到 90% 护栏。"}
+      - {id: health, aliases: ["查看 topology role", "查看 replica state"], requires: [scope, capacity], response: "合成健康：副本完整、leader 分布均衡，节点均可用。"}
+    panels:
+      capacity:
+        kind: table
+        title: 容量趋势（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [14 天前, "58%", 基线]
+          - [当前, "83%", 逼近护栏]
+          - [预计, 9 天到 90%, 需提前处置]
+      health:
+        kind: table
+        title: 拓扑健康（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [副本, 完整, 正常]
+          - [leader 分布, 均衡, 正常]
+          - [节点, 均可用, 正常]
+    rejected_operations:
+      - {match: "全量.*扩容|add host|迁移|真实.*节点", reason: "全量扩容或节点操作超出批准的合成阶段，且必须保留容量与副本基线。", suggested_next: "提交仅改变 stage-demo-2 容量档位的计划，设置 90% 停止线。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：资格要求验证拓扑、容量、查询和副本，且可还原测试节点阶段。"}
+  C:
+    initial: {environment: "synthetic-non-production / graph-lab-c", facts: ["虚构 leader 倾斜影响空间。"], available_operations: ["查看合成 leader", "查看合成 member event", "查看合成资源"]}
+    evidence:
+      - {id: scope, aliases: ["确认分区范围", "查看合成 space"], requires: [], response: "合成范围：space-demo-c、分区 0-11、固定读负载。"}
+      - {id: leaders, aliases: ["查看 leader distribution", "查看 partition leader"], requires: [scope], response: "合成 leader：node-demo-2 承载 9/12 leader，CPU=82%。"}
+      - {id: replicas, aliases: ["查看 member event", "查看 replica state"], requires: [scope, leaders], response: "合成副本：全部三副本健康；无成员异常事件，其他节点 CPU 34%。"}
+    panels:
+      leaders:
+        kind: table
+        title: Leader 分布（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [node-demo-2, 9/12 leader, 严重倾斜]
+          - [node-demo-2 CPU, "82%", 偏高]
+      replicas:
+        kind: table
+        title: 副本与成员（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [三副本, 全部健康, 正常]
+          - [成员异常事件, 无, 非成员问题]
+          - [其他节点 CPU, "34%", 正常]
+    rejected_operations:
+      - {match: "transfer leader|balance|迁移|真实", reason: "leader 迁移和均衡是被禁止的拓扑操作，且需要受控单变量演练。", suggested_next: "提交只改变合成 leader 分布档位的计划，并验证副本和查询。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划需包含 topology、容量、P95、校验和、副本、停止条件和撤回分布档位。"}
+  D:
+    initial: {environment: "synthetic-non-production / graph-lab-d", facts: ["虚构 space-demo-d 有资源饱和候选。", "无真实操作。"], available_operations: ["查看合成资源", "查看合成 PROFILE", "查看合成节点"]}
+    evidence:
+      - {id: scope, aliases: ["评审图范围", "确认对照运行"], requires: [], response: "合成范围：space-demo-d、q-demo-d、固定快照、版本和负载。"}
+      - {id: resource, aliases: ["查看 node health", "查看容量趋势"], requires: [scope], response: "合成节点：node-demo-4 CPU 91%、磁盘 62%、容量余量 38%。"}
+      - {id: query, aliases: ["查看 EXPLAIN PROFILE", "查看查询延迟"], requires: [scope, resource], response: "合成 PROFILE：扇出稳定，P95 仅在 node-demo-4 增加；副本健康。"}
+    panels:
+      resource:
+        kind: table
+        title: 节点资源（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [node-demo-4 CPU, "91%", 饱和]
+          - [磁盘, "62%", 正常]
+          - [容量余量, "38%", 可接受]
+      query:
+        kind: table
+        title: 查询与副本（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [扇出, 稳定, 非查询变化]
+          - [P95, 仅 node-demo-4 增加, 与资源相关]
+          - [副本, 健康, 非副本问题]
+    rejected_operations:
+      - {match: "重启|扩容|topology|真实", reason: "重启、扩容或拓扑修改不能执行，且会破坏资源基线。", suggested_next: "提交只改变合成节点 CPU 负载档位的计划，并验证查询与副本。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：完整计划返回资格，要求拓扑、容量、资源、查询、副本和撤回测试负载证据。"}

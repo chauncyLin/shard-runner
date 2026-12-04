@@ -1,0 +1,100 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-04
+variants:
+  A:
+    initial: {environment: 合成非生产环境 / event-lab-a, facts: ["虚构 topic 含乱序事件。", "测试 sink 未写入真实数据。"], available_operations: [查看事件时间, 查看 watermark, 查看迟到记录]}
+    evidence:
+      - {id: scope, aliases: [确认 topic 窗口 key, 界定 run ID], requires: [], response: "合成 topic evt-a，窗口 5 分钟，允许迟到 2 分钟，run-a。"}
+      - {id: timing, aliases: [查看事件与到达分布, 查看乱序], requires: [scope], response: "合成事件最大乱序 90 秒，少量事件晚到 150 秒。"}
+      - {id: watermark, aliases: [查看 watermark, 查看 late records], requires: [scope, timing], response: "合成 watermark 落后 120 秒；150 秒事件进入迟到侧输出。"}
+    panels:
+      timing:
+        kind: table
+        title: 事件时间分布（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [最大乱序, 90 s, 窗口 5 分钟]
+          - [晚到事件, 150 s, 少量]
+      watermark:
+        kind: table
+        title: Watermark 与迟到（合成）
+        columns: [对象, 值, 结果]
+        rows:
+          - [Watermark 落后, 120 s, 低于允许迟到 2 分钟]
+          - [150 s 事件, 侧输出, 进入迟到侧输出]
+    rejected_operations:
+      - {match: "修改生产 topic|丢弃迟到数据|执行 SQL", reason: "业务迟到边界尚未经合成验证，且禁止真实写入。", suggested_next: "查看合成测试 sink 的迟到计数和窗口断言。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许只调整允许迟到值，并验证窗口结果、侧输出和清理。"}
+  B:
+    initial: {environment: 合成非生产环境 / event-lab-b, facts: ["虚构 source 有空闲分区。", "watermark 推进停滞。"], available_operations: [查看 source idle, 查看 watermark, 查看窗口结果]}
+    evidence:
+      - {id: scope, aliases: [确认 source 分区, 界定时间窗], requires: [], response: "合成 evt-b 有 3 个 source 分区，测试窗口为 10 分钟。"}
+      - {id: idle, aliases: [查看 idle source, 查看分区事件], requires: [scope], response: "合成分区 2 已空闲 8 分钟，其他分区持续产生事件。"}
+      - {id: progress, aliases: [查看 watermark 进度, 查看窗口关闭], requires: [scope, idle], response: "合成全局 watermark 被空闲分区阻塞，窗口未关闭。"}
+    panels:
+      idle:
+        kind: table
+        title: Source 分区（合成）
+        columns: [分区, 状态, 空闲时长]
+        rows:
+          - ["2", 空闲, 8 分钟]
+          - [其他, 持续产生事件, "-"]
+      progress:
+        kind: table
+        title: 窗口进度（合成）
+        columns: [指标, 状态, 影响]
+        rows:
+          - [全局 watermark, 被空闲分区阻塞, 不推进]
+          - [窗口, 未关闭, 结果不可用]
+    rejected_operations:
+      - {match: "停止分区|真实 checkpoint|强制关闭窗口", reason: "强制操作会改变事件语义，不能作为练习结果。", suggested_next: "提交含 idle 判定和回滚的合成单变量计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可测试空闲 source 策略，并验证 watermark 与窗口完整性。"}
+  C:
+    initial: {environment: 合成非生产环境 / event-lab-c, facts: ["虚构恢复后发现重复记录。", "sink 语义未知。"], available_operations: [查看 checkpoint, 查看 sink 事务, 查看重复记录]}
+    evidence:
+      - {id: scope, aliases: [确认 run ID 和 sink, 界定恢复范围], requires: [], response: "合成 run-c 使用测试 sink，仅含 1,000 条虚构事件。"}
+      - {id: checkpoint, aliases: [查看 checkpoint 完成, 查看恢复], requires: [scope], response: "合成 checkpoint 42 成功，恢复从 checkpoint 42 开始。"}
+      - {id: duplicates, aliases: [查看 sink 幂等, 查看重复记录], requires: [scope, checkpoint], response: "合成 sink 缺少去重键，恢复后出现 17 条重复。"}
+    panels:
+      checkpoint:
+        kind: table
+        title: 恢复点（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [checkpoint 42, 成功, 恢复起点]
+          - [run-c, "1,000 条事件", 测试 sink]
+      duplicates:
+        kind: table
+        title: 去重检查（合成）
+        columns: [对象, 状态, 数量]
+        rows:
+          - [sink 去重键, 缺失, "-"]
+          - [恢复后重复, 存在, "17"]
+    rejected_operations:
+      - {match: "声称 exactly-once|清空 sink|真实恢复", reason: "重复证据否定端到端断言，清空会丢失验证样本。", suggested_next: "查询合成 sink 事务和唯一键证据。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可单独测试幂等键，并以重复数为零和清理 run-c 验证。"}
+  D:
+    initial: {environment: 合成非生产环境 / event-lab-d, facts: ["虚构作业需要验证迟到、重复与恢复。", "所有标识符均为合成。"], available_operations: [查看时间分布, 查看 checkpoint, 查看测试 sink]}
+    evidence:
+      - {id: scope, aliases: [确认窗口 key run ID, 界定一致性断言], requires: [], response: "合成 evt-d：10 分钟窗口，key=demoKey，run-d。"}
+      - {id: events, aliases: [查看迟到和重复, 查看事件时间], requires: [scope], response: "合成输入有 9 条迟到和 4 条重复候选记录。"}
+      - {id: sink, aliases: [查看 sink 结果, 查看恢复结果], requires: [scope, events], response: "合成测试 sink 记录窗口总数与去重键，恢复后总数一致。"}
+    panels:
+      events:
+        kind: table
+        title: 输入断言（合成）
+        columns: [对象, 数量, 备注]
+        rows:
+          - [迟到记录, "9", 10 分钟窗口]
+          - [重复候选, "4", key=demoKey]
+      sink:
+        kind: table
+        title: 测试 Sink（合成）
+        columns: [指标, 结果, 判断]
+        rows:
+          - [窗口总数, 恢复前后一致, 通过]
+          - [去重键, 已记录, 可复核]
+          - [run-d 清理, 待执行, 计划必填]
+    rejected_operations:
+      - {match: "生产验证|跳过清理|发送真实数据", reason: "一致性必须在合成 topic、测试 sink 和独立 run ID 内验证。", suggested_next: "提交包含清理 run-d 和回滚的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅当迟到、重复、恢复和清理断言齐全时返回通过。"}

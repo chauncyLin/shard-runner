@@ -1,0 +1,106 @@
+# 虚构非生产 Redis 数据；不执行命令、删除或 FLUSH。
+module_id: COM-06
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / redis-lab-a", facts: ["虚构 keyspace-demo-a 延迟升高。"], available_operations: ["查看合成 INFO", "查看合成 slowlog", "查看合成 key 样本"]}
+    evidence:
+      - {id: scope, aliases: ["确认 Redis 范围", "查看受控 key 样本"], requires: [], response: "合成范围：keyspace-demo-a、样本 1,000 key、TTL/校验和已记录；排除真实 key。"}
+      - {id: commands, aliases: ["查看 slowlog", "查看 command stats"], requires: [scope], response: "合成命令：GET hot-key-demo 占 72% 请求，P99=48ms。"}
+      - {id: durability, aliases: ["查看 AOF RDB", "查看 replication"], requires: [scope, commands], response: "合成耐久：AOF 健康、RDB 校验通过、replica lag=0；无淘汰。"}
+    panels:
+      commands:
+        kind: table
+        title: 命令分布（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [GET hot-key-demo, 占 72% 请求, 热 Key]
+          - [P99, 48 ms, 偏高]
+      durability:
+        kind: table
+        title: 耐久性（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [AOF, 健康, 正常]
+          - [RDB, 校验通过, 可恢复]
+          - [replica lag, "0", 无复制延迟]
+          - [evicted, "0", 无淘汰]
+    rejected_operations:
+      - {match: "FLUSH|DEL|删除.*key|真实.*Redis", reason: "清空或删除会损害数据，且热 key 只能通过合成样本评估。", suggested_next: "请求合成内存和客户端证据，再提交只改变测试分片键的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：资格要求验证 P99、内存、TTL/校验和、复制和恢复，并能撤回测试键分布。"}
+  B:
+    initial: {environment: "synthetic-non-production / redis-lab-b", facts: ["虚构 keyspace-demo-b 有大 key 与内存压力。", "不删除任何 key。"], available_operations: ["查看合成 memory", "查看合成 key distribution", "查看合成 TTL"]}
+    evidence:
+      - {id: scope, aliases: ["确认 keyspace 范围", "查看样本范围"], requires: [], response: "合成范围：keyspace-demo-b、受控 500-key 样本、固定负载窗口。"}
+      - {id: memory, aliases: ["查看 memory fragmentation eviction", "查看 INFO"], requires: [scope], response: "合成内存：used=7.4GiB、fragmentation=1.71、evicted=0。"}
+      - {id: keys, aliases: ["查看 key sample distribution", "查看 TTL"], requires: [scope, memory], response: "合成样本：big-key-demo=420MiB、TTL=3600s；校验和已记录，AOF 可恢复。"}
+    panels:
+      memory:
+        kind: table
+        title: 内存指标（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [used, 7.4 GiB, 偏高]
+          - [fragmentation, "1.71", 碎片偏高]
+          - [evicted, "0", 无淘汰]
+      keys:
+        kind: table
+        title: Key 样本（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [big-key-demo, 420 MiB, 大 Key]
+          - [TTL, 3600 s, 固定]
+          - [AOF, 可恢复, 校验和已记录]
+    rejected_operations:
+      - {match: "DEL|UNLINK|FLUSH|修改.*淘汰", reason: "删除或改变淘汰策略不允许执行，并会失去耐久性/正确性对照。", suggested_next: "请求合成 slowlog，并提交只改变测试 value 大小的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：完整计划可评估单一测试 value 档位，验证延迟、内存、校验和、TTL、AOF/RDB 与回退。"}
+  C:
+    initial: {environment: "synthetic-non-production / redis-lab-c", facts: ["虚构 fork/COW 期间延迟抖动。", "不触发持久化。"], available_operations: ["查看合成 AOF RDB", "查看合成内存", "查看合成 slowlog"]}
+    evidence:
+      - {id: scope, aliases: ["确认持久化窗口", "查看合成 keyspace"], requires: [], response: "合成范围：keyspace-demo-c、13:00-13:10、固定写入负载和受控快照。"}
+      - {id: persistence, aliases: ["查看 AOF RDB", "查看持久化事件"], requires: [scope], response: "合成事件：RDB fork 在 13:04 开始，P99 从 4ms 升至 63ms。"}
+      - {id: memory, aliases: ["查看 memory fragmentation", "查看 command stats"], requires: [scope, persistence], response: "合成内存：COW 增量 1.1GiB，GET/SET 比例稳定，replica 健康。"}
+    panels:
+      persistence:
+        kind: table
+        title: 持久化事件（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [RDB fork, 13:04 开始, 与抖动同窗]
+          - [P99, 4 → 63 ms, 同步升高]
+      memory:
+        kind: table
+        title: 内存与复制（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [COW 增量, 1.1 GiB, 写时复制压力]
+          - [GET/SET 比例, 稳定, 非命令变化]
+          - [replica, 健康, 无复制风险]
+    rejected_operations:
+      - {match: "BGSAVE|重启|关闭.*持久化|真实", reason: "触发或关闭持久化与重启均不可执行，会改变恢复前提。", suggested_next: "提交只改变合成快照频率的计划，并验证耐久性与恢复。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划须验证 P99、COW、复制、AOF/RDB 恢复和还原原快照档位。"}
+  D:
+    initial: {environment: "synthetic-non-production / redis-lab-d", facts: ["虚构客户端问题与热点候选并存。", "所有标识符均为合成。"], available_operations: ["查看合成 command stats", "查看合成客户端", "查看合成 replication"]}
+    evidence:
+      - {id: scope, aliases: ["评审 Redis 范围", "确认对照窗口"], requires: [], response: "合成范围：keyspace-demo-d、client-demo-d、固定 10 分钟窗口。"}
+      - {id: client, aliases: ["查看客户端状态", "查看 command stats"], requires: [scope], response: "合成客户端：连接数从 80 增至 900；命令分布和 key 热度不变。"}
+      - {id: health, aliases: ["查看 replication", "查看 INFO memory"], requires: [scope, client], response: "合成健康：replica lag=0、内存 54%、slowlog 未增加，支持客户端候选。"}
+    panels:
+      client:
+        kind: table
+        title: 客户端（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [连接数, 80 → 900, 激增]
+          - [命令分布, 不变, 非命令变化]
+          - [Key 热度, 不变, 非热 Key]
+      health:
+        kind: table
+        title: 服务健康（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [replica lag, "0", 正常]
+          - [内存, "54%", 正常]
+          - [slowlog, 未增加, 无慢命令]
+    rejected_operations:
+      - {match: "kill.*client|FLUSH|扩容|真实", reason: "断开客户端、清空或扩容不允许执行，且不能建立原因。", suggested_next: "提交只改变合成连接池上限的计划，验证延迟、正确性和回退。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：测试资格要求 P99、命令统计、校验和、复制/恢复及撤回连接上限的完整计划。"}

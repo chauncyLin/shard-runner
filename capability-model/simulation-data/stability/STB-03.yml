@@ -1,0 +1,107 @@
+# 虚构非生产告警规则、路由与演练数据；别名仅作意图匹配，不发布规则或发送通知。
+module_id: STB-03
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / observability-lab-a", facts: ["虚构 checkout-api 错误率规则待上线。", "仅使用测试接收端。"], available_operations: [查看合成规则, 查看阈值依据, 查看测试路由]}
+    evidence:
+      - {id: scope, aliases: [确认规则范围, 查看合成服务], requires: [], response: "合成范围：checkout-api 5xx ratio，评估窗口 5 分钟，for 10 分钟。"}
+      - {id: expr, aliases: [查看规则表达式, 查看阈值依据], requires: [scope], response: "合成表达式：5xx ratio 大于 2%，请求量下限 100/5m；基线 0.2%，合成 SLO 99%。"}
+      - {id: route, aliases: [查看测试路由, 查看抑制关系], requires: [scope, expr], response: "合成路由：test webhook，10 分钟重复；未配置抑制与分组。"}
+    panels:
+      expr:
+        kind: table
+        title: 规则表达式与阈值（合成）
+        columns: [组成项, 取值, 说明]
+        rows:
+          - ["判定表达式", "5xx ratio 大于 2%", "按 5 分钟评估窗口"]
+          - ["请求量下限", "100/5m", "过滤低流量噪声"]
+          - ["基线", "0.2%", "合成 SLO 99%"]
+      route:
+        kind: text
+        title: 测试路由与缺失配置（合成）
+        lines:
+          - "接收端为 test webhook，不属于生产通道。"
+          - "重复间隔为 10 分钟。"
+          - "抑制与分组均未配置。"
+          - "下一步：补齐抑制、分组、确认与规则移除计划。"
+    rejected_operations:
+      - {match: "生产.*pager|缩短.*for|发布.*规则", reason: "指向生产通道或绕过 for 会破坏安全边界，规则发布不在合成范围。", suggested_next: "补齐抑制、分组、确认与规则移除计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可登记隔离栈演练，验证触发、送达、确认、恢复与删除；不发布规则。"}
+  B:
+    initial: {environment: "synthetic-non-production / observability-lab-b", facts: ["虚构 order-api 错误率短时达到 8%。"], available_operations: [查看合成峰值, 查看规则状态, 查看请求下限]}
+    evidence:
+      - {id: scope, aliases: [确认峰值窗口, 查看合成规则], requires: [], response: "合成范围：order-api 14:00-14:10，规则 for 10 分钟。"}
+      - {id: burst, aliases: [查看错误率峰值, 查看持续时间], requires: [scope], response: "合成峰值：8% 持续 60 秒，随后 0.3%。"}
+      - {id: state, aliases: [查看规则状态, 查看请求下限], requires: [scope, burst], response: "合成状态：pending 后 inactive；请求量 30 rps，满足 100/5m 下限。"}
+    panels:
+      burst:
+        kind: table
+        title: 错误率峰值与持续（合成）
+        columns: [观察点, 错误率, 持续时间]
+        rows:
+          - ["窗口内峰值", "8%", "60 秒"]
+          - ["峰值后回落", "0.3%", "窗口剩余时长"]
+      state:
+        kind: table
+        title: 规则状态与流量下限（合成）
+        columns: [观察项, 取值, 判断]
+        rows:
+          - ["规则状态", "pending 转 inactive", "未进入 firing"]
+          - ["for 窗口", "10 分钟", "未被满足"]
+          - ["请求量", "30 rps", "满足 100/5m 下限"]
+    rejected_operations:
+      - {match: "绕过.*for|缩短.*窗口|生产.*通知", reason: "for 窗口未满足时不应 firing，缩短窗口属于制造结论。", suggested_next: "评审是否新增短窗口规则，并验证误报率与恢复事件。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅允许更改单一 for 或阈值并验证误报率、发现延迟和删除。"}
+  C:
+    initial: {environment: "synthetic-non-production / observability-lab-c", facts: ["虚构依赖不可达与接口 5xx 同时触发。", "不接触生产通知。"], available_operations: [查看合成告警, 查看抑制关系, 查看测试路由]}
+    evidence:
+      - {id: scope, aliases: [确认告警范围, 查看合成时间窗], requires: [], response: "合成范围：payment-sim 与 checkout-api，14:00-14:20。"}
+      - {id: alerts, aliases: [查看告警列表, 查看触发时间], requires: [scope], response: "合成告警：DependencyUnavailable 14:04 firing；CheckoutHighErrorRate 14:05 firing。"}
+      - {id: suppression, aliases: [查看抑制关系, 查看测试路由], requires: [scope, alerts], response: "合成抑制：未配置；路由为 test webhook，10 分钟重复。"}
+    panels:
+      alerts:
+        kind: table
+        title: 合成告警触发顺序
+        columns: [告警名称, 触发时间, 状态]
+        rows:
+          - ["DependencyUnavailable", "14:04", "firing"]
+          - ["CheckoutHighErrorRate", "14:05", "firing"]
+      suppression:
+        kind: text
+        title: 抑制与路由现状（合成）
+        lines:
+          - "抑制关系：未配置。"
+          - "路由：test webhook，重复间隔 10 分钟。"
+          - "风险：无证据的广泛抑制会隐藏独立故障。"
+          - "下一步：设计最小抑制，并验证独立接口仍可告警。"
+    rejected_operations:
+      - {match: "广泛.*抑制|生产.*路由|静默.*全部", reason: "无证据广泛抑制会隐藏独立故障，生产路由不可用于演练。", suggested_next: "设计最小抑制并验证独立接口仍可告警。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许隔离栈最小抑制演练，须验证独立告警、恢复、去重与通知数量。"}
+  D:
+    initial: {environment: "synthetic-non-production / observability-lab-d", facts: ["虚构一次告警演练记录待审查。", "所有接收端为测试地址。"], available_operations: [查看规则记录, 查看送达与确认, 查看恢复与移除]}
+    evidence:
+      - {id: scope, aliases: [确认演练范围, 查看合成记录], requires: [], response: "合成范围：checkout-api 12 分钟故障负载，测试接收端，单一规则。"}
+      - {id: rule, aliases: [查看规则提交, 查看表达式], requires: [scope], response: "合成规则：commit r-31；表达式与阈值已记录；原规则版本已保存。"}
+      - {id: delivery, aliases: [查看送达与确认, 查看恢复与移除], requires: [scope, rule], response: "合成闭环：pending 14:01、firing 14:11、送达 1 次、确认 14:13、resolved 14:16；规则删除记录缺失。"}
+    panels:
+      rule:
+        kind: table
+        title: 规则提交与版本（合成）
+        columns: [登记项, 内容, 状态]
+        rows:
+          - ["规则提交", "r-31", "已记录"]
+          - ["表达式与阈值", "演练前登记", "已记录"]
+          - ["原规则版本", "已保存", "可回退"]
+      delivery:
+        kind: table
+        title: 演练闭环时间线（合成）
+        columns: [时间, 事件, 验证点]
+        rows:
+          - ["14:01", "pending", "规则进入等待"]
+          - ["14:11", "firing", "送达 1 次"]
+          - ["14:13", "人工确认", "确认记录存在"]
+          - ["14:16", "resolved", "恢复事件存在"]
+          - ["待补", "规则删除", "删除记录缺失"]
+    rejected_operations:
+      - {match: "复用.*生产接收端|保留.*测试规则|跳过.*恢复", reason: "生产接收端与未删除规则会留下真实副作用，恢复事件是必需验收项。", suggested_next: "补齐规则移除与接收端清理记录，再评审残余风险。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：闭环不完整，仅允许补齐删除与清理证据；不批准规则上线。"}

@@ -1,0 +1,106 @@
+# 虚构非生产日志与 trace 数据；别名仅作意图匹配，不执行查询或导出。
+module_id: STB-01
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / observability-lab-a", facts: ["虚构 checkout-api 在 10:00-10:15 的 5xx 从 0.2% 升至 3%。"], available_operations: [查看合成范围, 查看合成 trace 链, 查看请求分母]}
+    evidence:
+      - {id: scope, aliases: [确认服务时间窗, 查看合成索引范围], requires: [], response: "合成范围：checkout-api、gateway、payment-sim，10:00-10:15，仅脱敏字段。"}
+      - {id: trace, aliases: [查看 trace 链, 查看请求标识], requires: [scope], response: "合成链 t-71：gateway 202 -> checkout 调 payment-sim -> ledger 超时 -> checkout 502 -> gateway 502。"}
+      - {id: denominator, aliases: [查看请求分母, 查看状态码分布], requires: [scope, trace], response: "合成分母：15 分钟 3,600 请求，5xx 为 3.0%；其他 trace 尚未抽样。"}
+    panels:
+      trace:
+        kind: table
+        title: 合成 trace 链 t-71 环节对照
+        columns: [环节, 状态码, 观察]
+        rows:
+          - ["gateway", "202", "入口接受请求"]
+          - ["checkout-api", "502", "调用下游后返回失败"]
+          - ["payment-sim", "被调用", "返回结果给上游"]
+          - ["ledger-sim", "超时", "超时导致链路中断"]
+      denominator:
+        kind: text
+        title: 请求分母与抽样缺口（合成）
+        lines:
+          - "15 分钟窗口内合成请求 3,600 条。"
+          - "5xx 比例 3.0%，约合 108 条请求。"
+          - "已抽样 trace 仅 t-71，其余请求尚未抽样。"
+          - "结论：补抽样后才能判断是否为单点故障。"
+    rejected_operations:
+      - {match: "请求正文|跨索引|真实.*日志|导出", reason: "检索正文、跨索引或真实平台会扩大敏感范围，且尚未建立可核查证据链。", suggested_next: "请求同一窗口的 trace 抽样与状态码分类。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅可登记固定服务与 15 分钟窗口的日志级别观察，验证新字段能串起一个合成请求；不改变日志级别。"}
+  B:
+    initial: {environment: "synthetic-non-production / observability-lab-b", facts: ["虚构 order-api 与 payment-sim 在同窗出现 5xx。"], available_operations: [查看合成 trace, 查看重试结果, 查看下游基线]}
+    evidence:
+      - {id: scope, aliases: [确认对照窗口, 查看合成服务], requires: [], response: "合成范围：order-api、payment-sim、inventory-sim，10:20-10:25。"}
+      - {id: traces, aliases: [查看 trace 标识, 查看重试结果], requires: [scope], response: "合成记录：t-88 首次 500 后重试 200；t-89 上游为 inventory-sim；t-90 为 payment-sim 503。"}
+      - {id: baselines, aliases: [查看下游错误率, 查看请求分母], requires: [scope, traces], response: "合成基线：两个下游错误率与延迟未提供，请求分母缺失。"}
+    panels:
+      traces:
+        kind: table
+        title: 合成 trace 抽样记录
+        columns: [trace, 上游服务, 首次结果, 重试结果]
+        rows:
+          - ["t-88", "checkout-api", "500", "200"]
+          - ["t-89", "inventory-sim", "非 5xx", "未重试"]
+          - ["t-90", "payment-sim", "503", "未重试"]
+      baselines:
+        kind: text
+        title: 下游基线与分母缺口（合成）
+        lines:
+          - "payment-sim 错误率：未提供。"
+          - "inventory-sim 错误率：未提供。"
+          - "延迟分位未提供，请求分母缺失。"
+          - "结论：仅允许只读抽样对照，不得合并为因果链。"
+    rejected_operations:
+      - {match: "合并.*trace|重启|真实.*服务", reason: "不同标识不能合并为因果链，重启会破坏待验证现场。", suggested_next: "按 trace 抽样 50 条并比较两个下游的独立基线。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许只读 trace 抽样对照，不改变服务、日志级别或重试配置。"}
+  C:
+    initial: {environment: "synthetic-non-production / observability-lab-c", facts: ["虚构 catalog-api p95 升高且部分服务缺少 trace.id。", "日志正文已脱敏。"], available_operations: [查看允许字段, 查看合成上游, 查看关联缺口]}
+    evidence:
+      - {id: scope, aliases: [确认 catalog 范围, 查看合成时间窗], requires: [], response: "合成范围：catalog-api 14:00-14:10，仅允许 @timestamp、service.name、log.level、trace.id、event.duration。"}
+      - {id: fields, aliases: [查看允许字段, 查看关联缺口], requires: [scope], response: "合成字段：cache_miss 12 条无 trace.id；upstream_timeout 2 条携带 t-42。"}
+      - {id: upstream, aliases: [查看网关状态, 查看 index-sim 延迟], requires: [scope, fields], response: "合成上游：gateway 5xx 0.4%、42 rps；index-sim 仅 pod 级聚合，无 trace.id。"}
+    panels:
+      fields:
+        kind: table
+        title: 允许字段与关联缺口（合成）
+        columns: [事件类型, 条数, trace.id 情况]
+        rows:
+          - ["cache_miss", "12", "缺失，无法关联"]
+          - ["upstream_timeout", "2", "携带 t-42"]
+      upstream:
+        kind: table
+        title: 上游服务状态与可见粒度（合成）
+        columns: [服务, 5xx 比例, 请求率, 可见粒度]
+        rows:
+          - ["gateway", "0.4%", "42 rps", "可按路由查询"]
+          - ["index-sim", "未提供", "未提供", "仅 pod 级聚合"]
+    rejected_operations:
+      - {match: "扩大.*索引|导出.*正文|真实.*平台", reason: "补齐标识不能以扩大敏感范围或导出正文为代价。", suggested_next: "仅查询允许字段并按事件时间排序，或申请脱敏补充样本。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅登记只读字段核对；缺标识时结论必须标注未知项，不批准日志级别调整。"}
+  D:
+    initial: {environment: "synthetic-non-production / observability-lab-d", facts: ["虚构两条候选链等待复盘。", "所有标识与日志为合成数据。"], available_operations: [查看候选链 1, 查看候选链 2, 查看未知项]}
+    evidence:
+      - {id: scope, aliases: [确认复盘范围, 查看对照窗口], requires: [], response: "合成范围：gateway、catalog-api、index-sim，14:00-14:20。"}
+      - {id: chain1, aliases: [查看超时链, 查看上下游], requires: [scope], response: "合成链 1：gateway -> catalog -> index-sim 超时，t-42 可追踪。"}
+      - {id: chain2, aliases: [查看 cache_miss 链, 查看未知项], requires: [scope], response: "合成链 2：cache_miss 增多但无 trace.id；与 p95 的因果关系未证实。"}
+    panels:
+      chain1:
+        kind: table
+        title: 候选链 1 超时路径（合成）
+        columns: [环节, 现象, 可追踪性]
+        rows:
+          - ["gateway", "转发后长时间等待", "可追踪"]
+          - ["catalog-api", "等待 index-sim 返回", "可追踪"]
+          - ["index-sim", "超时", "t-42 可追踪"]
+      chain2:
+        kind: text
+        title: 候选链 2 未知项与证据边界（合成）
+        lines:
+          - "cache_miss 事件增多，但缺少 trace.id。"
+          - "与 p95 升高的因果关系未证实。"
+          - "两条候选链不得合并为同一根因。"
+          - "下一步：分别列出支持、反证与未知项，再提交一次只读补证。"
+    rejected_operations:
+      - {match: "合并.*候选链|先改配置|重启", reason: "两条链证据独立，先改配置会破坏时间线并掩盖未知项。", suggested_next: "分别列出支持、反证与未知项，再提交一次只读补证。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许单条候选链的只读补证计划；两条链不得合并为同一根因。"}

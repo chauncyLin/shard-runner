@@ -1,0 +1,104 @@
+# 虚构非生产升级、调参与恢复数据；不升级、恢复、发布或更改参数。
+module_id: COM-08
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / upgrade-lab-a", facts: ["虚构组件 demo-store 计划版本升级。"], available_operations: ["查看合成版本兼容性", "查看合成健康基线", "查看合成备份演练"]}
+    evidence:
+      - {id: scope, aliases: ["确认升级范围", "查看目标版本维护窗口"], requires: [], response: "合成范围：demo-store 2.4→2.5、batch-demo-a、维护窗 20 分钟；排除真实集群。"}
+      - {id: compatibility, aliases: ["查看升级兼容性", "查看不可逆格式迁移"], requires: [scope], response: "合成兼容性：无不可逆格式迁移；插件 demo-p 已锁定目标兼容版本。"}
+      - {id: recovery, aliases: ["查看 backup snapshot drill", "查看 health baseline"], requires: [scope, compatibility], response: "合成演练：snap-demo-a 恢复校验和通过；延迟 P95=18ms、复制健康。"}
+    panels:
+      compatibility:
+        kind: table
+        title: 兼容性（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [不可逆格式迁移, 无, 可规划]
+          - [插件 demo-p, 已锁定, 目标兼容]
+      recovery:
+        kind: table
+        title: 演练与基线（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [snap-demo-a, 校验通过, 可恢复]
+          - [延迟 P95, 18 ms, 基线]
+          - [复制, 健康, 正常]
+    rejected_operations:
+      - {match: "upgrade|deploy|发布|真实.*版本", reason: "升级或发布不能执行；必须保留备份演练、批次边界和量化停止条件。", suggested_next: "请求合成当前/目标拓扑，并提交仅针对 batch-demo-a 的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划可获得批次演练资格，需验证健康、数据/复制、延迟与回滚演练；不会升级。"}
+  B:
+    initial: {environment: "synthetic-non-production / upgrade-lab-b", facts: ["虚构组件有不可逆格式迁移提示。"], available_operations: ["查看合成兼容性", "查看合成拓扑", "查看合成恢复前提"]}
+    evidence:
+      - {id: scope, aliases: ["确认组件与版本", "查看合成批次"], requires: [], response: "合成范围：demo-stream 3.1→4.0、batch-demo-b、owner-demo-b 和 30 分钟窗口。"}
+      - {id: compatibility, aliases: ["查看 compatibility", "查看格式迁移"], requires: [scope], response: "合成兼容性：4.0 格式标记不可逆；包降级不能作为安全回滚。"}
+      - {id: drill, aliases: ["查看 snapshot drill", "查看 rollback premise"], requires: [scope, compatibility], response: "合成前提：旧版本隔离副本可恢复，恢复演练耗时 8 分钟。"}
+    panels:
+      compatibility:
+        kind: table
+        title: 兼容性（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [4.0 格式标记, 不可逆, 升级后不能回退格式]
+          - [包降级, 可用, 不能作为安全回滚]
+      drill:
+        kind: table
+        title: 恢复演练（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [旧版本隔离副本, 可恢复, 回滚前提]
+          - [恢复耗时, 8 分钟, 窗口内]
+    rejected_operations:
+      - {match: "downgrade|upgrade|恢复.*真实|发布", reason: "不可逆格式迁移禁止直接升级或将降级当回滚，真实恢复也不允许。", suggested_next: "提交仅验证合成隔离副本恢复的计划，并设置格式标记停止条件。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划必须将回滚定义为恢复隔离副本，验证健康、数据、复制和延迟；只返回资格。"}
+  C:
+    initial: {environment: "synthetic-non-production / upgrade-lab-c", facts: ["虚构调参候选伴随性能波动。"], available_operations: ["查看合成基线", "查看合成兼容性", "查看合成恢复"]}
+    evidence:
+      - {id: scope, aliases: ["确认调参范围", "查看合成 run id"], requires: [], response: "合成范围：demo-cache 参数 param-demo-c、run-demo-c、固定版本/数据/负载。"}
+      - {id: baseline, aliases: ["查看 topology health baseline", "查看延迟"], requires: [scope], response: "合成基线：健康正常、P95=12ms、复制滞后=0、吞吐=8k/s。"}
+      - {id: recovery, aliases: ["查看 backup snapshot drill", "查看 rollback premise"], requires: [scope, baseline], response: "合成恢复：配置导出已校验，快照恢复和原参数重放均可演练。"}
+    panels:
+      baseline:
+        kind: table
+        title: 性能基线（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [P95, 12 ms, 基线]
+          - [复制滞后, "0", 正常]
+          - [吞吐, 8k/s, 基线]
+          - [健康, 正常, 对照前提]
+      recovery:
+        kind: table
+        title: 恢复材料（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [配置导出, 已校验, 可回退]
+          - [快照恢复, 可演练, 前提满足]
+          - [原参数重放, 可演练, 回退路径]
+    rejected_operations:
+      - {match: "set|参数发布|restart|真实", reason: "直接调参或重启被禁止，且必须仅改变一个受证据支持变量。", suggested_next: "提交只改变 param-demo-c 一个档位的计划，保留版本、数据和负载。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：资格要求延迟、吞吐、数据/复制、健康、停止阈值和还原原参数的验证。"}
+  D:
+    initial: {environment: "synthetic-non-production / upgrade-lab-d", facts: ["虚构恢复演练需要范围审查。"], available_operations: ["查看合成备份", "查看合成拓扑", "查看合成健康"]}
+    evidence:
+      - {id: scope, aliases: ["评审恢复范围", "查看合成维护窗"], requires: [], response: "合成范围：demo-search、restore-demo-d、单批次和 25 分钟维护窗。"}
+      - {id: backup, aliases: ["查看 backup snapshot drill", "查看可恢复性"], requires: [scope], response: "合成备份：snap-demo-d 完整，恢复校验和清单已准备。"}
+      - {id: topology, aliases: ["查看 current target topology", "查看 health baseline"], requires: [scope, backup], response: "合成拓扑：目标隔离 3 节点，健康/查询延迟基线已记录，复制完整。"}
+    panels:
+      backup:
+        kind: table
+        title: 备份状态（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [snap-demo-d, 完整, 可恢复]
+          - [校验和清单, 已准备, 通过前提]
+      topology:
+        kind: table
+        title: 目标拓扑（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [隔离节点, "3", 单批次]
+          - [健康/延迟基线, 已记录, 对照可用]
+          - [复制, 完整, 正常]
+    rejected_operations:
+      - {match: "restore|failover|生产.*演练|真实", reason: "恢复、故障切换和生产演练不可执行，必须限定单批次和退出条件。", suggested_next: "提交只验证 restore-demo-d 的计划，并明确超时/校验失败停止线和快照回退。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：完整恢复计划仅获得演练资格，验证健康、数据、复制、延迟及快照回滚。"}

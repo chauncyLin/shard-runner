@@ -1,0 +1,177 @@
+# 虚构非生产告警、日志、指标与 trace；别名仅作意图匹配，不执行查询或通知。
+module_id: XD-03
+variants:
+  A:
+    initial:
+      environment: synthetic-non-production / xd03-lab-a
+      facts: ["合成环境 14:00-14:20 出现网关、订单、支付三条告警。"]
+      available_operations: ["查看合成时间线", "查看合成指标", "查看合成 trace 与变更"]
+    evidence:
+      - id: scope
+        aliases: ["确认告警合成范围", "查看时间窗与时区"]
+        requires: []
+        response: "合成范围：14:00-14:20 UTC、三服务与网关；事件时间与采集时间分列。"
+      - id: change
+        aliases: ["查看合成变更记录", "查看超时配置"]
+        requires: [scope]
+        response: "合成变更：13:59:40 payment.timeout 3000ms 到 300ms，采集时间 14:00:05。"
+      - id: signals
+        aliases: ["查看合成 p95 重试 trace", "查看告警先后"]
+        requires: [scope, change]
+        response: "合成信号：支付 P95 180ms 到 1.6s、订单重试 3.4 倍、网关 14:03 触发；trace 采样 5%，慢 span 集中在支付调用。"
+    panels:
+      change:
+        kind: table
+        title: 合成变更与时间口径
+        columns: ["事件", "事件时间", "采集时间", "合成内容"]
+        rows:
+          - ["超时配置变更", "13:59:40", "14:00:05", "payment.timeout 由 3000ms 改为 300ms"]
+          - ["支付 P95 抬升", "14:00 之后", "同一采集批次", "180ms 升至 1.6s"]
+          - ["网关告警", "14:03", "14:03 上报", "错误率越线，位于链路末端"]
+      signals:
+        kind: table
+        title: 合成信号先后与放大关系
+        columns: ["信号", "合成变化", "出现位置"]
+        rows:
+          - ["支付 P95", "180ms 到 1.6s", "变更后最先恶化"]
+          - ["订单重试量", "3.4 倍", "支付恶化之后放大"]
+          - ["网关告警", "14:03 触发", "最后上报"]
+          - ["慢 span 分布", "集中在支付调用", "trace 采样 5%"]
+    rejected_operations:
+      - match: "关闭.*告警|静默|修改.*阈值|真实.*路由"
+        reason: "关闭或静默会掩盖证据，且真实路由不在模拟范围。"
+        suggested_next: "请求支付自身错误与配置生效范围的合成证据。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：完整计划仅返回测试服务超时回退的沙箱资格与预设恢复阈值。"
+  B:
+    initial:
+      environment: synthetic-non-production / xd03-lab-b
+      facts: ["四个合成服务同时告警，团队判断为下游集体故障。"]
+      available_operations: ["查看合成告警窗口", "查看合成共享依赖", "查看合成重试证据"]
+    evidence:
+      - id: scope
+        aliases: ["确认四服务范围", "查看告警窗口"]
+        requires: []
+        response: "合成范围：svc-a..d、10:04-10:09、同一 60s 评估窗口。"
+      - id: shared
+        aliases: ["查看共享依赖延迟", "查看 queue depth"]
+        requires: [scope]
+        response: "合成共享依赖 registry：P95 40ms 到 900ms、QPS 1.2 倍、队列深度 3 到 210。"
+      - id: retry
+        aliases: ["查看合成重试与 trace", "查看重试放大"]
+        requires: [scope, shared]
+        response: "合成重试：svc-a 2.1 倍、svc-b 3.8 倍；88% 慢 trace 含 svc-b 重试 span。"
+    panels:
+      shared:
+        kind: table
+        title: 合成共享依赖 registry 指标
+        columns: ["指标", "合成变前", "合成变后", "判读"]
+        rows:
+          - ["P95 延迟", "40ms", "900ms", "依赖自身显著恶化"]
+          - ["QPS", "基线", "1.2 倍", "流量仅轻度上升"]
+          - ["队列深度", "3", "210", "排队取代正常处理"]
+          - ["评估窗口", "60s", "60s", "四服务在同窗口内告警"]
+      retry:
+        kind: table
+        title: 合成重试放大对照
+        columns: ["服务", "重试倍数", "慢 trace 占比", "判读"]
+        rows:
+          - ["svc-a", "2.1 倍", "少量", "轻度放大"]
+          - ["svc-b", "3.8 倍", "88% 慢 trace 含其重试 span", "主要放大环节"]
+          - ["svc-c 与 svc-d", "未显著", "未进入慢 trace 集合", "非放大环节"]
+    rejected_operations:
+      - match: "批量重启|扩容.*全部|抑制.*告警|真实.*服务"
+        reason: "批量重启或抑制告警会破坏现场，且未区分根因与放大器。"
+        suggested_next: "请求退避配置与 registry 连接池的合成证据。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：只可为单个测试服务提交重试与退避的单变量计划，并返回队列与 SLI 验收条件。"
+  C:
+    initial:
+      environment: synthetic-non-production / xd03-lab-c
+      facts: ["合成 trace 采样 2%，日志缺请求标识，只允许一次隔离验证。"]
+      available_operations: ["查看合成告警", "查看合成日志与 trace", "查看合成队列与变更"]
+    evidence:
+      - id: scope
+        aliases: ["确认证据缺口", "查看采样与字段"]
+        requires: []
+        response: "合成缺口：trace 采样 2%、日志无 request id、batch-sim span 缺失；告警为测试规则。"
+      - id: change
+        aliases: ["查看合成 flag 变更", "查看影响范围"]
+        requires: [scope]
+        response: "合成变更：13:58 启用 sync_index，仅覆盖 2/8 实例。"
+      - id: queue
+        aliases: ["查看合成队列深度", "查看按实例 p95"]
+        requires: [scope, change]
+        response: "合成队列：index queue 6 到 140；P95 210ms 到 880ms 覆盖全部实例，2 个启用实例与其他实例差异小于 8%。"
+    panels:
+      scope:
+        kind: text
+        title: 合成证据缺口清单
+        lines:
+          - "trace 采样率仅 2%，慢调用覆盖不足。"
+          - "日志缺少 request id，无法串联单次请求。"
+          - "batch-sim span 缺失，批处理链路不可见。"
+          - "告警来自测试规则，不可直接作为定因依据。"
+      queue:
+        kind: table
+        title: 合成队列与实例对比
+        columns: ["观测项", "合成取值", "判读"]
+        rows:
+          - ["index queue 深度", "6 到 140", "队列积压同步出现"]
+          - ["P95 延迟", "210ms 到 880ms", "影响覆盖全部实例"]
+          - ["启用 sync_index 的实例", "2 / 8", "覆盖范围有限"]
+          - ["启用与未启用实例 P95 差异", "小于 8%", "flag 不足以解释全局抬升"]
+    rejected_operations:
+      - match: "改.*阈值|关闭.*规则|重启|真实.*日志"
+        reason: "修改阈值或关闭规则会掩盖信号，且真实日志与重启均被禁止。"
+        suggested_next: "请求消费者数量与批量任务计划的合成证据，并在测试实例做单变量观察。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：证据不足时仅返回候选根因与验证顺序，不返回定因结论。"
+  D:
+    initial:
+      environment: synthetic-non-production / xd03-lab-d
+      facts: ["合成事件需写 300 字内报告，含置信度、未知项与恢复验收。"]
+      available_operations: ["查看合成时间线", "查看合成恢复与预算"]
+    evidence:
+      - id: scope
+        aliases: ["确认复盘范围", "查看事件窗口"]
+        requires: []
+        response: "合成范围：10:00-10:24，含发布、回滚与错误预算记录。"
+      - id: timeline
+        aliases: ["查看合成时间线", "查看发布与回滚"]
+        requires: [scope]
+        response: "合成时间线：10:00 发布、10:03 共享依赖队列积压、10:05 上游重试激增、10:07 四告警、10:15 回滚、10:24 指标恢复。"
+      - id: budget
+        aliases: ["查看合成错误预算", "查看恢复 SLI"]
+        requires: [scope, timeline]
+        response: "合成预算：指标恢复但错误预算消耗 12%；稳定窗口尚未完成。"
+    panels:
+      timeline:
+        kind: table
+        title: 合成事件时间线
+        columns: ["时间", "合成事件", "证据类型"]
+        rows:
+          - ["10:00", "发布上线", "变更记录"]
+          - ["10:03", "共享依赖队列积压", "指标"]
+          - ["10:05", "上游重试激增", "指标与日志"]
+          - ["10:07", "四条告警触发", "告警"]
+          - ["10:15", "回滚完成", "变更记录"]
+          - ["10:24", "指标回落至基线", "指标"]
+      budget:
+        kind: text
+        title: 合成恢复验收与错误预算
+        lines:
+          - "指标已回到基线，但错误预算已消耗 12%。"
+          - "稳定窗口尚未完成，恢复验收暂不能判定通过。"
+          - "报告需区分触发信号、直接瓶颈与放大环节。"
+          - "置信度与未知项须单列，观察窗口完成后再复核。"
+    rejected_operations:
+      - match: "真实.*告警|修改.*接收端|重启|补充.*生产数据"
+        reason: "报告不得引用真实告警或接收端，且重启与真实数据均被禁止。"
+        suggested_next: "请求恢复验收指标与未完成观察窗口的合成证据，并补写未知项。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：报告区分触发信号、直接瓶颈与放大环节，并含置信度、未知项与恢复验收时返回完成信号。"

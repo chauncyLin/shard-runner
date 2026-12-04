@@ -1,0 +1,17 @@
+node_modules/
+.screenshots/
+.kiro/
+
+# 本地学习记录：只保留模板
+progress/learner-progress.md
+sessions/*
+!sessions/session-note.template.md
+
+# 本地环境与临时产物
+.env
+.env.*
+*.log
+dist/
+coverage/
+.DS_Store
+Thumbs.db

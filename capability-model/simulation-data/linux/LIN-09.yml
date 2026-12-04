@@ -1,0 +1,166 @@
+# Fictional, non-production simulation data. Aliases are intents only; nothing executes.
+module_id: LIN-09
+variants:
+  A:
+    initial:
+      environment: 合成非生产环境 / log-lab-a
+      facts: ["虚构的 /var/log 已满，且 demo-api 无法打开新文件。"]
+      available_operations: [df, du, lsof, logrotate_dry_run, cat_proc_limits]
+    evidence:
+      - id: capacity
+        aliases: ["df -hT /var/log", "df -i /var/log", "检查字节和 inode"]
+        requires: []
+        response: "合成场景：/var/log 的字节使用率为 100%；inode 使用率为 42%。"
+      - id: source
+        aliases: ["du -xhd1 /var/log", "检查日志目录大小", "查找可见容量来源"]
+        requires: [capacity]
+        response: "合成场景：/var/log/demo-api 包含 18GiB 可见的虚构日志。"
+      - id: deleted_open
+        aliases: ["lsof +L1", "检查已删除但仍打开的文件", "检查未释放的日志空间"]
+        requires: [capacity]
+        response: "合成场景：demo-api PID 7101 持有已删除的 demo-api.log.1，仍分配有 12GiB。"
+    panels:
+      capacity:
+        kind: table
+        title: 容量（合成）
+        columns: [指标, 使用率, 判断]
+        rows:
+          - [字节, "100%", 耗尽]
+          - [inode, "42%", 正常]
+      source:
+        kind: table
+        title: 空间来源（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [可见日志, 18 GiB, demo-api 目录]
+          - [已删除仍打开, 12 GiB, 未释放]
+    rejected_operations:
+      - match: "rm .*log|truncate|rm -rf"
+        reason: "盲目删除可能移除保留证据，并可能产生更多已删除但仍打开的空间。"
+        suggested_next: "保留已批准的证据，检查 logrotate/重新打开行为，并提交服务范围明确的计划。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：提供字节/inode 基线、证据保留和配置回滚后，可进行仅针对 demo-api 的轮转/重新打开测试。"
+  B:
+    initial:
+      environment: 合成非生产环境 / log-lab-b
+      facts: ["由于保留和轮转不完整，虚构的日志持续增长。"]
+      available_operations: [df, du, logrotate_dry_run, journalctl]
+    evidence:
+      - id: scope
+        aliases: ["界定日志增长范围", "识别服务目录", "确认保留目标"]
+        requires: []
+        response: "合成场景：demo-worker 仅在 log-lab-b 的 /var/log/demo-worker 内写入。"
+      - id: growth
+        aliases: ["du -xhd1 /var/log", "检查日志增长", "检查容量"]
+        requires: [scope]
+        response: "合成场景：demo-worker 日志每天增长 4GiB；文件系统字节使用率为 88%，inode 使用率为 31%。"
+      - id: rotation
+        aliases: ["logrotate -d", "检查 logrotate 配置", "试运行轮转"]
+        requires: [scope]
+        response: "合成场景：配置段既没有轮转数量，也没有大小/时间策略；试运行未安排可用的保留操作。"
+    panels:
+      growth:
+        kind: table
+        title: 增长与容量（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [每日增长, 4 GiB, 持续]
+          - [字节使用率, "88%", 偏高]
+          - [inode 使用率, "31%", 正常]
+      rotation:
+        kind: table
+        title: 轮转配置（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [轮转数量, 未配置, 无保留上限]
+          - [大小/时间策略, 无, 不触发轮转]
+          - [试运行, 无可用保留操作, 需修正配置]
+    rejected_operations:
+      - match: "rm .*log|disable logging|logrotate(?!.*-d)"
+        reason: "删除或禁用日志会造成证据丢失风险；非试运行的轮转属于需要计划的变更。"
+        suggested_next: "创建服务专属的保留副本轮转提案，并且仅在沙箱中验证。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：只有包含已保存配置段、保留批准、重新打开验证和恢复操作时，轮转测试才符合条件。"
+  C:
+    initial:
+      environment: 合成非生产环境 / log-lab-c
+      facts: ["虚构的服务无法创建缓存文件；仪表板还报告了较高的打开描述符数。"]
+      available_operations: [df, du, cat_proc_limits, lsof, logrotate_dry_run]
+    evidence:
+      - id: filesystem
+        aliases: ["df -h /var/log", "df -i /var/log", "检查 inode 容量"]
+        requires: []
+        response: "合成场景：/var/log 有 40GiB 可用字节，但 inode 使用率为 100%。"
+      - id: source
+        aliases: ["du", "检查小文件来源", "检查日志目录"]
+        requires: [filesystem]
+        response: "合成场景：可见字节量不大；一个虚构的缓存目录创建了数百万个小文件。"
+      - id: descriptors
+        aliases: ["cat /proc/7202/limits", "lsof -p 7202", "检查 fd 限制"]
+        requires: [filesystem]
+        response: "合成场景：demo-api 限制为 1024，已使用 980 个 fds；这是独立风险，并不能证明 inode 是原因。"
+    panels:
+      filesystem:
+        kind: table
+        title: 文件系统容量（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [可用字节, 40 GiB, 充足]
+          - [inode 使用率, "100%", 耗尽]
+      descriptors:
+        kind: table
+        title: 描述符（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [limit, "1024", 接近上限]
+          - [已用 fd, "980", 独立风险]
+    rejected_operations:
+      - match: "lvextend|rm -rf|increase.*nofile"
+        reason: "扩展字节容量和无边界删除无法安全解决 inode 耗尽；提高限制也无法修复文件系统元数据。"
+        suggested_next: "识别已批准的小文件生产者，并计划保留证据；独立评估 fd 趋势。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：容量清理和 fd 限制测试必须是范围独立、验证独立的计划。"
+  D:
+    initial:
+      environment: 合成非生产环境 / log-lab-d
+      facts: ["虚构的综合审查结合了日志容量、已删除但仍打开的文件、轮转和描述符压力。"]
+      available_operations: [df, du, lsof, logrotate_dry_run, cat_proc_limits]
+    evidence:
+      - id: capacity
+        aliases: ["df -hT /var/log", "df -i /var/log", "审查容量基线"]
+        requires: []
+        response: "合成场景：/var/log 的字节使用率为 100%，inode 使用率为 42%。"
+      - id: lifecycle
+        aliases: ["lsof +L1", "logrotate -d", "审查已删除文件和轮转"]
+        requires: [capacity]
+        response: "合成场景：存在一个 12GiB 的已删除但仍打开的 demo-api 日志；试运行显示配置段缺少服务重新打开操作。"
+      - id: fd_risk
+        aliases: ["cat /proc/7303/limits", "lsof -p 7303", "审查描述符使用情况"]
+        requires: [capacity]
+        response: "合成场景：demo-api PID 7303 已打开 1,017 个 fds，而 LimitNOFILE=1024。"
+    panels:
+      capacity:
+        kind: table
+        title: 容量基线（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [字节使用率, "100%", 耗尽]
+          - [inode 使用率, "42%", 正常]
+      lifecycle:
+        kind: table
+        title: 生命周期与 fd（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [已删除仍打开, 12 GiB, 未释放]
+          - [轮转配置, 缺少服务重新打开, 空间不回收]
+          - [fd 使用, "1,017 / 1,024", 接近上限]
+    rejected_operations:
+      - match: "rm .*log|lvextend|systemctl restart|increase.*nofile"
+        reason: "审查需要保留证据、精确的服务范围，以及对轮转/重新打开和 fd 行为的独立验证。"
+        suggested_next: "提交分阶段的仅 demo-api 计划：保留、试运行、受控的重新打开验证，然后进行独立的 fd 限制试验。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "合成计划结果：关卡仅接受分阶段的服务范围计划，包含 15 分钟的容量、写入健康状态和 fd 趋势观测。"

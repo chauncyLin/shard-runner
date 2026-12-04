@@ -1,0 +1,104 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-07
+variants:
+  A:
+    initial: {environment: 合成非生产环境 / alluxio-lab-a, facts: ["虚构测试挂载有热读模式。", "未预热或驱逐缓存。"], available_operations: [查看 cache hit miss, 查看 UFS read, 查看 mount]}
+    evidence:
+      - {id: scope, aliases: [确认测试 mount 和数据版本, 界定工作集], requires: [], response: "合成 mount /demo-a 映射虚构数据 v1，工作集 80 GB。"}
+      - {id: cache, aliases: [查看命中未命中, 查看 eviction], requires: [scope], response: "合成冷读命中率 8%，无驱逐，缓存配额 100 GB。"}
+      - {id: ufs_latency, aliases: [查看 UFS 读取, 查看读取延迟], requires: [scope, cache], response: "合成 UFS 读取 76 GB，P95 读取延迟 4.2 秒。"}
+    panels:
+      cache:
+        kind: table
+        title: 缓存行为（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [冷读命中率, "8%", 低]
+          - [驱逐, 无, 未触发]
+          - [缓存配额, 100 GB, 工作集 80 GB]
+      ufs_latency:
+        kind: table
+        title: UFS 与延迟（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [UFS 读取, 76 GB, 冷读为主]
+          - [P95 读取延迟, 4.2 s, 偏高]
+          - [mount, /demo-a v1, 合成挂载]
+    rejected_operations:
+      - {match: "修改生产 mount|强制预热|清空缓存", reason: "缓存收益未量化，且不允许对真实映射或缓存执行操作。", suggested_next: "查询合成热读复用和暖缓存基线。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可比较冷暖缓存，须固定数据、并发和配额并验证校验和。"}
+  B:
+    initial: {environment: 合成非生产环境 / alluxio-lab-b, facts: ["虚构缓存频繁驱逐。", "工作集可能超过配额。"], available_operations: [查看 eviction, 查看工作集, 查看容量]}
+    evidence:
+      - {id: scope, aliases: [确认 mount 与并发, 界定测试范围], requires: [], response: "合成 /demo-b 使用 120 GB 工作集和 3 个测试读取者。"}
+      - {id: capacity, aliases: [查看缓存配额, 查看 eviction], requires: [scope], response: "合成缓存配额 64 GB，每 5 分钟驱逐 22 GB。"}
+      - {id: reuse, aliases: [查看热数据复用, 查看 hit miss], requires: [scope, capacity], response: "合成重复读取仅 35%，命中率 31%。"}
+    panels:
+      capacity:
+        kind: table
+        title: 工作集与配额（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [工作集, 120 GB, 超过配额]
+          - [缓存配额, 64 GB, 受限]
+          - [驱逐, 22 GB / 5 分钟, 频繁]
+      reuse:
+        kind: table
+        title: 复用与命中（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [重复读取, "35%", 偏低]
+          - [命中率, "31%", 受容量限制]
+    rejected_operations:
+      - {match: "无限制扩容|删除缓存目录|真实 UFS", reason: "容量必须有边界，删除会破坏基线。", suggested_next: "提出仅改变合成工作集或配额的单变量计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许测试受配额约束的工作集，验证驱逐、命中率和回退。"}
+  C:
+    initial: {environment: 合成非生产环境 / alluxio-lab-c, facts: ["虚构缓存命中率高但作业未变快。", "读取正确性未知。"], available_operations: [查看 hit rate, 查看 job latency, 查看 checksum]}
+    evidence:
+      - {id: scope, aliases: [确认作业与数据版本, 界定冷热对照], requires: [], response: "合成 job-a7 读取相同数据 v3，冷暖并发均为 2。"}
+      - {id: hit_latency, aliases: [查看缓存命中和延迟, 查看作业时长], requires: [scope], response: "合成命中率从 12% 到 88%，但作业时长均为 300 秒。"}
+      - {id: correctness, aliases: [查看 checksum, 查看 UFS read], requires: [scope, hit_latency], response: "合成 checksum 一致；UFS 读取下降，但 CPU 阶段占总时长 82%。"}
+    panels:
+      hit_latency:
+        kind: table
+        title: 命中与作业时长（合成）
+        columns: [指标, 冷读, 热读]
+        rows:
+          - [命中率, "12%", "88%"]
+          - [作业时长, 300 s, 300 s]
+          - [CPU 阶段占比, "-", "82%"]
+      correctness:
+        kind: table
+        title: 正确性与瓶颈（合成）
+        columns: [检查, 结果, 判断]
+        rows:
+          - [checksum, 一致, 通过]
+          - [UFS 读取, 下降, 缓存有效]
+          - [端到端收益, 未体现, CPU 瓶颈]
+    rejected_operations:
+      - {match: "宣称缓存有效|改变多个作业参数|生产发布", reason: "命中率不等于端到端收益，CPU 瓶颈需要单独解释。", suggested_next: "查看合成阶段时长并保留缓存基线。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划需同时记录读取和作业延迟，不能仅以命中率通过。"}
+  D:
+    initial: {environment: 合成非生产环境 / alluxio-lab-d, facts: ["虚构 mount 映射待核对。", "仅允许只读查询。"], available_operations: [查看 mount mapping, 查看 UFS, 查看 checksum]}
+    evidence:
+      - {id: scope, aliases: [确认测试 mount, 界定数据路径], requires: [], response: "合成 /demo-d 应映射至 ufs://synthetic/dataset-d。"}
+      - {id: mapping, aliases: [查看 mount mapping, 查看 UFS 路径], requires: [scope], response: "合成映射指向 dataset-d-old，而非声明的 dataset-d。"}
+      - {id: data, aliases: [查看文件版本, 查看 checksum], requires: [scope, mapping], response: "合成 checksum 显示旧版本与声明版本不同。"}
+    panels:
+      mapping:
+        kind: table
+        title: 映射核对（合成）
+        columns: [对象, 值, 状态]
+        rows:
+          - [声明 mount, /demo-d, 预期]
+          - [实际映射, dataset-d-old, 不一致]
+      data:
+        kind: table
+        title: 数据版本（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [checksum, 旧版本 ≠ 声明版本, 差异]
+          - [只读查询, 正常, 可复核]
+    rejected_operations:
+      - {match: "重挂载真实路径|删除 UFS|修改生产映射", reason: "映射差异必须先在合成测试 mount 中以可逆方式验证。", suggested_next: "提交含旧映射恢复和校验和验证的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅允许测试 mount 映射切换，须验证读取、校验和和回退。"}

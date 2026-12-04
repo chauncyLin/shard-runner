@@ -1,0 +1,161 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-01
+variants:
+  A:
+    initial:
+      environment: 合成非生产环境 / spark-lab-a
+      facts: ["虚构作业在同一输入快照上变慢。", "尚未判定 OOM、倾斜或 Shuffle 故障。"]
+      available_operations: [查看合成 EXPLAIN, 查看 Stage 与 Task, 查看 Executor 日志]
+    evidence:
+      - id: scope
+        aliases: [界定作业与时间窗, 查看 SQL 范围]
+        requires: []
+        response: "合成作业 spark-demo-a，输入 v1，时间窗 10:00-10:20。"
+      - id: plan
+        aliases: [EXPLAIN, 查看物理计划]
+        requires: [scope]
+        response: "合成物理计划：SortMergeJoin 后 200 个分区，无广播。"
+      - id: tasks
+        aliases: [查看 Task 分布, 查看分区大小]
+        requires: [scope, plan]
+        response: "合成指标：1 个分区 9.2 GB，P95 Task 780 秒，其余分区低于 180 MB。"
+    panels:
+      plan:
+        kind: text
+        title: 物理计划（合成）
+        lines:
+          - SortMergeJoin(customer_id)
+          - Exchange hashpartitioning(customer_id, 200)
+          - Aggregate
+      tasks:
+        kind: table
+        title: 分区与 Task（合成）
+        columns: [分区, 输入大小, Task P95, 备注]
+        rows:
+          - [partition-17, 9.2 GB, 780 s, 热点分区]
+          - [其余 199 个, "< 180 MB", "< 95 s", 分布均匀]
+    rejected_operations:
+      - match: "增加内存|重启作业|真实集群"
+        reason: "尚未区分倾斜与内存问题，且不允许操作真实作业。"
+        suggested_next: "查看合成 Executor GC 和 Shuffle 服务日志。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：固定输入与配置后，可仅测试分区策略并比较 P95 Task 和 Shuffle 字节。"
+  B:
+    initial:
+      environment: 合成非生产环境 / spark-lab-b
+      facts: ["虚构 Executor 在峰值阶段退出。", "未执行任何恢复操作。"]
+      available_operations: [查看 Executor 内存, 查看 GC, 查看容器日志]
+    evidence:
+      - id: scope
+        aliases: [确认失败范围, 查看作业时间窗]
+        requires: []
+        response: "合成作业 spark-demo-b 在 11:00-11:12 失败，输入版本固定。"
+      - id: memory
+        aliases: [查看 Executor 内存, 查看 GC 指标]
+        requires: [scope]
+        response: "合成指标：两个 Executor 堆使用率 98%，Full GC 连续 7 次。"
+      - id: exit
+        aliases: [查看 Executor 日志, 查看容器退出]
+        requires: [scope, memory]
+        response: "合成日志：Executor 3 因内存上限退出；未见热点分区。"
+    panels:
+      memory:
+        kind: table
+        title: Executor 内存与 GC（合成）
+        columns: [Executor, 堆使用, Full GC, 状态]
+        rows:
+          - [executor-3, 7.8/8 GiB, 连续 7 次, 内存上限退出]
+          - [executor-4, 7.7/8 GiB, 连续 6 次, 存活但高压力]
+      exit:
+        kind: text
+        title: 容器退出摘要（合成）
+        lines:
+          - executor-3 exited with code 137
+          - no hot partition observed
+    rejected_operations:
+      - match: "直接加内存|杀死 Executor|提交作业"
+        reason: "必须先以单变量测试验证内存假设，不能执行作业操作。"
+        suggested_next: "记录合成内存基线并查询 Driver 端计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：可在沙箱仅调整一个 Executor 内存参数并验证无 OOM 与时长。"
+  C:
+    initial:
+      environment: 合成非生产环境 / spark-lab-c
+      facts: ["虚构作业出现 Shuffle fetch failure。", "数据分布目前未知。"]
+      available_operations: [查看 Shuffle 日志, 查看 Executor 丢失, 查看 Stage 指标]
+    evidence:
+      - id: scope
+        aliases: [界定 fetch 失败范围, 查看 Stage 时间窗]
+        requires: []
+        response: "合成 Stage 14 在 12:00-12:08 重试三次。"
+      - id: executor_loss
+        aliases: [查看 Executor 丢失, 查看容器退出日志]
+        requires: [scope]
+        response: "合成日志：Executor 7 在拉取前丢失，原因是虚构节点维护事件。"
+      - id: shuffle
+        aliases: [查看 Shuffle service 日志, 查看 fetch failure]
+        requires: [scope, executor_loss]
+        response: "合成日志：缺失的 map 输出来自 Executor 7；分区大小均衡。"
+    panels:
+      executor_loss:
+        kind: table
+        title: Stage 与 Executor（合成）
+        columns: [对象, 状态, 说明]
+        rows:
+          - [stage-14, 重试 3 次, "12:00-12:08"]
+          - [executor-7, 丢失, 拉取前发生虚构节点维护]
+      shuffle:
+        kind: table
+        title: Map 输出可用性（合成）
+        columns: [分区, 大小, Map 输出, 结果]
+        rows:
+          - [partition-21, 均衡, executor-7 缺失, fetch failure]
+          - [其他分区, 均衡, 可用, 成功]
+    rejected_operations:
+      - match: "清理磁盘|重启服务|真实 Worker"
+        reason: "删除或重启会破坏故障证据，且不在合成计划范围。"
+        suggested_next: "查看合成重试次数和 map 输出可用性。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：可验证单一 Executor 丢失恢复策略，保留原始 Shuffle 基线。"
+  D:
+    initial:
+      environment: 合成非生产环境 / spark-lab-d
+      facts: ["虚构 Driver 报告慢查询和偶发拉取失败。", "候选原因至少有两个。"]
+      available_operations: [查看 EXPLAIN, 查看 GC, 查看 Shuffle 与分区]
+    evidence:
+      - id: scope
+        aliases: [确认同一作业和输入, 界定诊断范围]
+        requires: []
+        response: "合成作业 spark-demo-d 使用输入 v2，观察窗为 30 分钟。"
+      - id: distribution
+        aliases: [查看分区与 Task, 查看倾斜]
+        requires: [scope]
+        response: "合成指标：最大分区 4.8 GB，P95 Task 560 秒。"
+      - id: service
+        aliases: [查看 Shuffle 服务日志, 查看 Executor 和 GC]
+        requires: [scope, distribution]
+        response: "合成日志：无 Executor OOM；一次 fetch failure 关联临时输出缺失。"
+    panels:
+      distribution:
+        kind: table
+        title: 分区分布（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [最大分区, 4.8 GB, 倾斜候选]
+          - [P95 Task, 560 s, 高于基线]
+      service:
+        kind: text
+        title: Shuffle 服务摘要（合成）
+        lines:
+          - no Executor OOM observed
+          - one fetch failure linked to missing temporary output
+    rejected_operations:
+      - match: "同时改分区和内存|生产修复"
+        reason: "多变量变更无法区分倾斜与输出丢失的影响。"
+        suggested_next: "先提交单变量、可回滚的合成测试计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：计划需分别验证倾斜缓解和输出恢复，不能合并为一次变更。"

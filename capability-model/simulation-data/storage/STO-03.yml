@@ -1,0 +1,100 @@
+# 虚构的非生产 HDFS 均衡模拟数据。
+module_id: STO-03
+variants:
+  A:
+    initial: {environment: synthetic-non-production / balance-lab-a, facts: ["节点利用率差异明显，需先判定不均衡层级。", "Balancer 和 DiskBalancer 只能计划，不会启动。"], available_operations: ["hdfs dfsadmin -report", "查看 node volumes", "查看 balancer 状态"]}
+    evidence:
+      - {id: scope, aliases: ["确认节点范围", "hdfs dfsadmin -report", "查看集群容量"], requires: [], response: "合成数据：获批节点为 dn-a、dn-b、dn-c；窗口为低峰 30 分钟。"}
+      - {id: nodes, aliases: ["查看节点利用率", "查看 DataNode 容量", "节点间不均衡"], requires: [scope], response: "合成数据：dn-a=86%，dn-b=47%，dn-c=49%；三个节点均健康。"}
+      - {id: volumes, aliases: ["查看卷利用率", "查看 dn-a 卷", "查看 node volumes"], requires: [nodes], response: "合成数据：每个节点内卷利用率差异小于 6%，属于节点间而非节点内不均衡。"}
+    panels:
+      nodes:
+        kind: table
+        title: 节点利用率（合成）
+        columns: [节点, 利用率, 健康]
+        rows:
+          - [dn-a, "86%", 健康]
+          - [dn-b, "47%", 健康]
+          - [dn-c, "49%", 健康]
+      volumes:
+        kind: table
+        title: 卷内差异（合成）
+        columns: [节点, 卷内最大差异, 判断]
+        rows:
+          - [dn-a, "< 6 个百分点", 节点间不均衡]
+          - [dn-b, "< 6 个百分点", 正常]
+          - [dn-c, "< 6 个百分点", 正常]
+    rejected_operations: [{match: "hdfs balancer|hdfs diskbalancer|move blocks", reason: "没有包含吞吐、延迟护栏和停止条件的计划，不会启动数据移动。", suggested_next: "提交仅限三台获批节点的 Balancer 计划，并列出 p95 和副本健康验证。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：限定节点级 Balancer 实验获得资格；不会移动任何真实块。"}
+  B:
+    initial: {environment: synthetic-non-production / balance-lab-b, facts: ["节点总利用率接近，但一个 DataNode 的卷接近满。", "仅返回合成卷证据。"], available_operations: ["hdfs dfsadmin -report", "查看 node volumes", "查看 DiskBalancer"]}
+    evidence:
+      - {id: scope, aliases: ["确认节点", "查看容量范围", "确认窗口"], requires: [], response: "合成数据：仅 dn-d 在批准范围内，维护窗口为 25 分钟。"}
+      - {id: nodes, aliases: ["查看节点利用率", "hdfs dfsadmin -report", "检查节点总量"], requires: [scope], response: "合成数据：dn-d 总利用率=60%，与其他节点的 58%-63% 接近。"}
+      - {id: volumes, aliases: ["查看 dn-d 卷", "查看卷利用率", "检查卷健康"], requires: [nodes], response: "合成数据：dn-d 的 vol-1=92%、vol-2=28%，两卷在线；这是节点内卷不均衡。"}
+    panels:
+      nodes:
+        kind: table
+        title: 节点总利用率（合成）
+        columns: [节点, 利用率, 对照]
+        rows:
+          - [dn-d, "60%", 其他节点 58%-63%]
+      volumes:
+        kind: table
+        title: dn-d 卷利用率（合成）
+        columns: [卷, 利用率, 状态]
+        rows:
+          - [vol-1, "92%", 在线，接近上限]
+          - [vol-2, "28%", 在线]
+    rejected_operations: [{match: "hdfs balancer|unbounded move|diskbalancer execute", reason: "Balancer 不解决单机卷差异，且不允许直接执行移动。", suggested_next: "制定仅针对 dn-d 两个卷的 DiskBalancer 计划，设置吞吐和磁盘等待停止线。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：可返回 dn-d 卷间移动的资格结果；无真实 DiskBalancer 执行。"}
+  C:
+    initial: {environment: synthetic-non-production / balance-lab-c, facts: ["节点和卷均有失衡，网络负载已高。", "不能并行启动两个均衡任务。"], available_operations: ["查看节点容量", "查看卷容量", "查看网络和延迟"]}
+    evidence:
+      - {id: scope, aliases: ["确认低峰窗口", "查看获批节点", "界定影响范围"], requires: [], response: "合成数据：窗口为 15 分钟，仅 dn-e、dn-f 和 dn-g 获批。"}
+      - {id: topology, aliases: ["查看节点和卷利用率", "查看容量", "查看 node volumes"], requires: [scope], response: "合成数据：dn-e=84%、dn-f=52%、dn-g=50%；dn-f 的两卷为 91% 和 19%。"}
+      - {id: pressure, aliases: ["查看网络压力", "查看客户端 p95", "查看副本健康"], requires: [topology], response: "合成数据：网络利用率 70%，p95=180ms、基线=120ms，副本健康正常。"}
+    panels:
+      topology:
+        kind: table
+        title: 节点与卷（合成）
+        columns: [节点, 节点利用率, 卷情况]
+        rows:
+          - [dn-e, "84%", 未列出]
+          - [dn-f, "52%", vol-1 91% / vol-2 19%]
+          - [dn-g, "50%", 未列出]
+      pressure:
+        kind: table
+        title: 网络与延迟（合成）
+        columns: [指标, 值, 基线]
+        rows:
+          - [网络利用率, "70%", "-"]
+          - [客户端 p95, 180 ms, 120 ms]
+          - [副本健康, 正常, "-"]
+    rejected_operations: [{match: "balancer.*diskbalancer|parallel move|unlimited", reason: "双层移动会超过当前网络预算，且尚未确定最小阶段。", suggested_next: "先为 dn-f 设计低吞吐卷间测试，稳定后重新采集节点级基线。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：允许登记分两阶段的合成实验；p95 超过基线 30% 时必须停止。"}
+  D:
+    initial: {environment: synthetic-non-production / balance-lab-d, facts: ["综合评审要求同时说明工具选择、健康和回退。", "无真实数据迁移。"], available_operations: ["hdfs dfsadmin -report", "查看 node volumes", "查看副本健康"]}
+    evidence:
+      - {id: scope, aliases: ["评审范围", "查看批准节点", "确认基线时间"], requires: [], response: "合成数据：评审比较 08:00 基线和 10:00 观察，范围仅为 sandbox 节点组。"}
+      - {id: distribution, aliases: ["查看节点容量", "查看卷容量", "检查均衡层级"], requires: [scope], response: "合成数据：节点间差异为 34 个百分点；各节点卷内差异不超过 4 个百分点。"}
+      - {id: guards, aliases: ["查看延迟和健康", "查看移动护栏", "检查副本"], requires: [distribution], response: "合成数据：p95 基线 110ms；副本健康为绿；批准网络上限 75%，磁盘等待上限 15ms。"}
+    panels:
+      distribution:
+        kind: table
+        title: 均衡层级（合成）
+        columns: [层级, 差异, 判断]
+        rows:
+          - [节点间, 34 个百分点, 需要处理]
+          - [节点内卷, "<= 4 个百分点", 暂不处理]
+      guards:
+        kind: table
+        title: 护栏基线（合成）
+        columns: [护栏, 值, 状态]
+        rows:
+          - [p95 基线, 110 ms, 已记录]
+          - [副本健康, 绿, 正常]
+          - [网络上限, "75%", 已批准]
+          - [磁盘等待上限, 15 ms, 已批准]
+    rejected_operations: [{match: "start|execute|cancel all|full rebalance", reason: "评审需要有界计划，不能用全量重平衡替代范围和护栏。", suggested_next: "提交节点级、速率受限的计划，并说明停止后保留残余位置的回退方式。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：完整计划将返回模拟验收结果：利用率收敛且 p95、网络、健康未越界。"}

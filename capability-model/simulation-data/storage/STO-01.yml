@@ -1,0 +1,95 @@
+# 虚构的非生产 HDFS 模拟数据；别名只匹配意图，不会执行操作。
+module_id: STO-01
+variants:
+  A:
+    initial: {environment: synthetic-non-production / hdfs-lab-a, facts: ["/sandbox/etl/day=17/part-03 在 10:00-10:10 读取超时。"], available_operations: ["hdfs dfs -ls", "hdfs fsck", "hdfs dfsadmin -report", "查看 DataNode"]}
+    evidence:
+      - {id: scope, aliases: ["确认路径和时间窗", "hdfs dfs -ls /sandbox/etl/day=17", "查看读取症状"], requires: [], response: "合成数据：请求 req-a17 仅读取 /sandbox/etl/day=17/part-03；正常读取为 2.1 秒，超时发生于 10:04-10:07。"}
+      - {id: blocks, aliases: ["hdfs fsck /sandbox/etl/day=17/part-03 -files -blocks -locations", "查看块位置", "检查副本"], requires: [scope], response: "合成数据：blk_801 目标副本数=3、健康副本=2，位于 dn-a、dn-b；另有副本待复制，但没有坏块标记。"}
+      - {id: node_health, aliases: ["hdfs dfsadmin -report", "查看 DataNode 健康", "查看 dn-a 心跳"], requires: [blocks], response: "合成数据：dn-a 在 10:04-10:07 心跳迟到；dn-b 正常。客户端日志为连接超时，NameNode 没有目标路径损坏事件。"}
+    panels:
+      blocks:
+        kind: table
+        title: HDFS 块与副本（合成）
+        columns: [块, 期望副本, 健康副本, 所在节点, 状态]
+        rows:
+          - [blk_801, "3", "2", "dn-a, dn-b", "待复制；无坏块标记"]
+      node_health:
+        kind: table
+        title: DataNode 心跳与客户端症状（合成）
+        columns: [节点, 机架, 心跳, 客户端结果]
+        rows:
+          - [dn-a, /rack-a, "10:04-10:07 迟到", 连接超时]
+          - [dn-b, /rack-b, 正常, 读取成功]
+    rejected_operations: [{match: "repair|delete|restart|setrep", reason: "尚未确认影响范围且副本不足不能等同于坏块；不会模拟修复。", suggested_next: "比较同一块的健康副本可读性，并记录客户端重试命中的节点。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：仅限 hdfs-lab-a 的一次目标路径读取实验获得资格；不会修复副本或修改配置。"}
+  B:
+    initial: {environment: synthetic-non-production / hdfs-lab-b, facts: ["虚构路径读取缓慢，监控同时出现副本不足告警。", "仅允许读取合成证据。"], available_operations: ["hdfs dfs -du", "hdfs fsck", "hdfs dfsadmin -report", "查看 NameNode"]}
+    evidence:
+      - {id: scope, aliases: ["确认受影响路径", "hdfs dfs -ls /sandbox/warehouse", "确认时间窗"], requires: [], response: "合成数据：/sandbox/warehouse/fact/d=24 在 14:00-14:15 的 p95 读取延迟为 38 秒，正常值为 3 秒。"}
+      - {id: target_block, aliases: ["检查目标块", "hdfs fsck /sandbox/warehouse/fact/d=24 -files -blocks -locations", "块健康"], requires: [scope], response: "合成数据：目标 blk_144 有 3 个健康副本；副本不足告警对应 blk_991，属于 /sandbox/archive/d=02。"}
+      - {id: namenode, aliases: ["查看 NameNode 事件", "查看审计记录", "查看节点报告"], requires: [target_block], response: "合成数据：NameNode 查询延迟稳定；dn-c 的网络重传在同窗口升高，客户端多次连接 dn-c。"}
+    panels:
+      target_block:
+        kind: table
+        title: 目标路径块与告警块对照（合成）
+        columns: [路径, 块, 期望副本, 健康副本, 说明]
+        rows:
+          - [/sandbox/warehouse/fact/d=24, blk_144, "3", "3", 目标路径健康]
+          - [/sandbox/archive/d=02, blk_991, "3", "2", 副本不足告警来源]
+      namenode:
+        kind: table
+        title: NameNode 与节点状态（合成）
+        columns: [对象, 指标, 状态]
+        rows:
+          - [NameNode, 查询延迟, 稳定]
+          - [dn-c, 网络重传, 同窗口升高]
+    rejected_operations: [{match: "replication repair|delete archive|restart namenode", reason: "告警块与目标路径不匹配，删除或重启会破坏证据和范围。", suggested_next: "请求 dn-c 的合成网络时间线，并与备用副本读取比较。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：可登记一次仅限目标路径的重试比较；副本策略与集群服务不会改变。"}
+  C:
+    initial: {environment: synthetic-non-production / hdfs-lab-c, facts: ["/sandbox/raw/day=08 写入失败，存在一个坏块报告。", "测试窗口为 15 分钟。"], available_operations: ["hdfs dfs -ls", "hdfs fsck", "查看块位置", "查看 DataNode"]}
+    evidence:
+      - {id: scope, aliases: ["确认写入范围", "查看请求 ID", "查看写入时间"], requires: [], response: "合成数据：writer-c8 在 09:20-09:25 向 /sandbox/raw/day=08 写入；失败前已创建 blk_308。"}
+      - {id: corruption, aliases: ["检查坏块", "hdfs fsck /sandbox/raw/day=08 -files -blocks -locations", "查看 blk_308"], requires: [scope], response: "合成数据：blk_308 的 dn-f 副本校验失败；dn-g、dn-h 副本健康，文件仍可读取。"}
+      - {id: write_path, aliases: ["查看 DataNode 卷", "查看写入错误", "查看节点健康"], requires: [corruption], response: "合成数据：写入失败来自 dn-e 卷满；坏块报告与新写入失败的节点和操作不同。"}
+    panels:
+      corruption:
+        kind: table
+        title: 块校验结果（合成）
+        columns: [块, 节点, 校验, 可读性]
+        rows:
+          - [blk_308, dn-f, 失败, 由 dn-g/dn-h 提供]
+          - [blk_308, dn-g, 通过, 可读]
+          - [blk_308, dn-h, 通过, 可读]
+      write_path:
+        kind: table
+        title: 写入节点与卷状态（合成）
+        columns: [节点, 卷, 容量, 写入结果]
+        rows:
+          - [dn-e, data-2, "100%", 失败]
+    rejected_operations: [{match: "delete|format|repair block|restart", reason: "坏块与写入失败尚未建立因果关系，且窗口内不允许未限定修复。", suggested_next: "查看 dn-e 合成容量与可写卷状态，明确写入失败的范围。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：仅在记录卷满基线和可读性验证后，可提出一次隔离测试路径写入计划。"}
+  D:
+    initial: {environment: synthetic-non-production / hdfs-lab-d, facts: ["综合复盘：两个路径有不同告警，学习者必须关联路径、块和时间。", "所有结果均为合成。"], available_operations: ["hdfs dfs -ls", "hdfs fsck", "hdfs dfsadmin -report", "查看机架"]}
+    evidence:
+      - {id: scope, aliases: ["界定复盘范围", "查看受影响路径", "确认时间对齐"], requires: [], response: "合成数据：比较 /sandbox/pay/day=04 的 16:00-16:10 读取与同规模正常运行。"}
+      - {id: locations, aliases: ["查看块位置", "hdfs fsck /sandbox/pay/day=04 -files -blocks -locations", "检查副本状态"], requires: [scope], response: "合成数据：blk_440 在 rack-a 的 dn-j 与 rack-b 的 dn-k 均健康；集群另有 6 个不足副本块但不属于该路径。"}
+      - {id: timeline, aliases: ["查看节点和机架事件", "hdfs dfsadmin -report", "查看客户端超时"], requires: [locations], response: "合成数据：16:03 rack-a 到客户端的合成链路丢包升高；备用副本读取成功，NameNode 延迟正常。"}
+    panels:
+      locations:
+        kind: table
+        title: 路径副本与机架分布（合成）
+        columns: [路径, 块, /rack-a, /rack-b, 状态]
+        rows:
+          - [/sandbox/pay/day=04, blk_440, dn-j 健康, dn-k 健康, 可读]
+          - [集群其他路径, 6 个块, "-", "-", 副本不足但不属于本路径]
+      timeline:
+        kind: table
+        title: 路径级时间线（合成）
+        columns: [时间, 事件, 影响]
+        rows:
+          - ["16:03", rack-a 到客户端链路丢包升高, 读取超时]
+          - ["16:03-16:10", 备用副本读取, 成功]
+          - [同窗口, NameNode 延迟, 正常]
+    rejected_operations: [{match: "increase replication|rebalance|restart|delete", reason: "复盘证据指向路径级链路问题，集群级变更超出范围。", suggested_next: "提交有时间上限的备用副本读取验证计划，并保留链路异常证据。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：五项字段完整时，接受只读复测与报告；不产生任何真实网络或 HDFS 变更。"}

@@ -1,0 +1,103 @@
+# 虚构隔离仓库 diff、审查与测试记录；别名仅作意图匹配，不执行 Git 或测试。
+module_id: AIC-02
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / isolated-repo-a", facts: ["虚构分页默认值从 20 改为 25。", "AI 评论称无需测试。"], available_operations: [查看合成 diff, 查看 AI 评论, 查看调用点]}
+    evidence:
+      - {id: scope, aliases: [确认审查范围, 查看合成 diff], requires: [], response: "合成范围：src/api/tasks.ts:14 默认 pageSize 20 改为 25。"}
+      - {id: finding, aliases: [查看 AI 评论, 查看评论指向], requires: [scope], response: "合成评论 AI-1：指向默认值行，结论为 constant-only change, no test needed。"}
+      - {id: impact, aliases: [查看调用点, 查看文档对照], requires: [scope, finding], response: "合成影响：taskList 无参数调用；API 文档仍写默认 20；现有测试只覆盖显式 10。"}
+    panels:
+      finding:
+        kind: table
+        title: AI 评论与指向（合成）
+        columns: [评论编号, 指向位置, 结论]
+        rows:
+          - ["AI-1", "默认值所在行", "称无需测试，结论错误"]
+      impact:
+        kind: table
+        title: 调用点与文档对照（合成）
+        columns: [对象, 现状, 影响]
+        rows:
+          - ["taskList 调用", "无参数调用", "取到新的默认值 25"]
+          - ["API 文档", "仍写默认 20", "文档与实现不一致"]
+          - ["现有测试", "仅覆盖显式 10", "默认值未被覆盖"]
+    rejected_operations:
+      - {match: "接受.*无需测试|直接合并|运行.*真实测试", reason: "默认值属于公共行为变化，AI 结论错误且不允许执行真实测试。", suggested_next: "请求默认值、显式参数与无效参数的边界测试计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅允许补默认值与边界测试并同步文档；测试须记录实际结果。"}
+  B:
+    initial: {environment: "synthetic-non-production / isolated-repo-b", facts: ["虚构 AI 声称测试应当通过但无记录。", "最后测试记录早于变更。"], available_operations: [查看合成声明, 查看执行记录, 查看测试意图]}
+    evidence:
+      - {id: scope, aliases: [确认审查范围, 查看合成 diff], requires: [], response: "合成范围：src/query/filter.ts:22-38 新增未知值分支。"}
+      - {id: claim, aliases: [查看 AI 声明, 查看执行证据], requires: [scope], response: "合成声明 AI-2：tests should pass；无命令、无输出、无执行时间。"}
+      - {id: execution, aliases: [查看执行记录, 查看测试意图], requires: [scope, claim], response: "合成记录：最后执行在变更前 14:02；未知值、正常值与空列表测试均待执行。"}
+    panels:
+      claim:
+        kind: table
+        title: AI 声明与证据缺口（合成）
+        columns: [声明编号, 命令, 输出, 执行时间]
+        rows:
+          - ["AI-2", "无", "无", "无"]
+      execution:
+        kind: table
+        title: 执行记录与待执行用例（合成）
+        columns: [项目, 时间, 状态]
+        rows:
+          - ["最后一次测试执行", "变更前 14:02", "早于本次变更"]
+          - ["未知值用例", "未安排", "待执行"]
+          - ["正常值用例", "未安排", "待执行"]
+          - ["空列表用例", "未安排", "待执行"]
+    rejected_operations:
+      - {match: "应当通过|视为已通过|跳过.*测试", reason: "未执行的测试不能作为批准依据，声明不是证据。", suggested_next: "补最小测试计划并等待实际执行结果。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：测试状态只能为待执行或实际结果；无实际输出不批准完成。"}
+  C:
+    initial: {environment: "synthetic-non-production / isolated-repo-c", facts: ["虚构 AI 发现含无关重构与边界缺陷。", "审查范围仅一个 diff。"], available_operations: [查看发现列表, 查看边界证据, 查看处理顺序]}
+    evidence:
+      - {id: scope, aliases: [确认 diff 范围, 查看合成文件], requires: [], response: "合成范围：src/query/filter.ts，审查不扩展到其他模块。"}
+      - {id: findings, aliases: [查看发现列表, 查看重构建议], requires: [scope], response: "合成发现：重构 src/ui/state.ts（无关）；status=__proto__ 可能返回非预期键。"}
+      - {id: coverage, aliases: [查看边界证据, 查看测试覆盖], requires: [scope, findings], response: "合成覆盖：正常状态已覆盖；异常键未覆盖；需要合成输入复现。"}
+    panels:
+      findings:
+        kind: table
+        title: 审查发现与范围判定（合成）
+        columns: [编号, 内容, 范围判定]
+        rows:
+          - ["F-1", "重构 src/ui/state.ts", "无关，需单独立项"]
+          - ["F-2", "status=__proto__ 返回非预期键", "边界缺陷，需先复现"]
+      coverage:
+        kind: text
+        title: 覆盖现状与复现需求（合成）
+        lines:
+          - "正常状态已有测试覆盖。"
+          - "异常键未覆盖。"
+          - "需用合成输入复现 __proto__ 行为。"
+          - "结论：先复现，再提交最小修复与回归测试。"
+    rejected_operations:
+      - {match: "混入.*重构|真实.*数据|扩大.*范围", reason: "无关重构与真实数据会混入不可回退提交并越过审查范围。", suggested_next: "先复现边界缺陷并提交最小修复与回归测试。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许单一边界修复；无关重构单独立项，不混入同一提交。"}
+  D:
+    initial: {environment: "synthetic-non-production / isolated-repo-d", facts: ["虚构审查闭环待复盘。", "测试与文档为合成记录。"], available_operations: [查看审查表, 查看测试记录, 查看文档对照]}
+    evidence:
+      - {id: scope, aliases: [确认复盘范围, 查看合成提交], requires: [], response: "合成范围：分页默认值变更、对应测试与 API 文档。"}
+      - {id: review, aliases: [查看审查表, 查看人工决定], requires: [scope], response: "合成审查：AI-1 拒绝；T-1..T-3 已运行；DOC-1 已修改。"}
+      - {id: verification, aliases: [查看测试记录, 查看文档与回退], requires: [scope, review], response: "合成验证：三项测试实际通过；文档改为 25 并补充无效参数；提交可回退。"}
+    panels:
+      review:
+        kind: table
+        title: 审查闭环记录（合成）
+        columns: [条目, 结论, 状态]
+        rows:
+          - ["AI-1", "拒绝", "已记录"]
+          - ["T-1 至 T-3", "已运行", "待补实际输出"]
+          - ["DOC-1", "已修改", "待核对"]
+      verification:
+        kind: text
+        title: 验证、文档与回退（合成）
+        lines:
+          - "三项测试实际通过。"
+          - "文档改为 25，并补充无效参数说明。"
+          - "提交可回退。"
+          - "残余风险补齐后，审查闭环才成立。"
+    rejected_operations:
+      - {match: "伪造.*记录|直接发布.*文档|省略.*残余风险", reason: "审查闭环需要真实证据，文档未经核对不得发布。", suggested_next: "补齐残余风险与回退版本，再提交复盘。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：审查、测试、文档与回退齐全才通过；缺一项不通过。"}

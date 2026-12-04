@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "shard-runner-simulation": {
+      "command": "node",
+      "args": [
+        "<REPO_ROOT>/node_modules/tsx/dist/cli.mjs",
+        "<REPO_ROOT>/scripts/simulation-mcp.ts"
+      ],
+      "env": {
+        "SIM_BASE_URL": "http://127.0.0.1:4173"
+      }
+    }
+  }
+}

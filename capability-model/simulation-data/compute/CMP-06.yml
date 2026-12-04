@@ -1,0 +1,99 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-06
+variants:
+  A:
+    initial: {environment: 合成非生产环境 / celeborn-lab-a, facts: ["虚构 Shuffle 写入延迟升高。", "磁盘保护仍开启。"], available_operations: [查看分区, 查看 Worker 容量, 查看写入延迟]}
+    evidence:
+      - {id: scope, aliases: [确认测试 job 和 Worker, 界定时间窗], requires: [], response: "合成 job-cb-a 仅使用 worker-a1 与 worker-a2。"}
+      - {id: distribution, aliases: [查看 partition 分布, 查看热点], requires: [scope], response: "合成 80% 写入集中于 partition 17。"}
+      - {id: disk, aliases: [查看 Worker 容量和 I/O, 查看写延迟], requires: [scope, distribution], response: "合成 worker-a1 可用空间 18%，I/O wait 42%，P95 写入 840ms。"}
+    panels:
+      distribution:
+        kind: table
+        title: 分区分布（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [partition 17, 80% 写入, 热点]
+          - [其他分区, 20% 写入, 均衡]
+      disk:
+        kind: table
+        title: Worker 容量与 I/O（合成）
+        columns: [Worker, 可用空间, I/O wait, 写 P95]
+        rows:
+          - [worker-a1, "18%", "42%", 840 ms]
+          - [worker-a2, 正常, 低, 基线]
+    rejected_operations:
+      - {match: "清空磁盘|删除 shuffle 文件|真实 Worker", reason: "删除会破坏恢复与容量保护，且不可在真实 Worker 操作。", suggested_next: "查看合成 rate limit 与失败重试记录。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可仅测试热点分区或限流一个变量，验证延迟、成功率与磁盘水位。"}
+  B:
+    initial: {environment: 合成非生产环境 / celeborn-lab-b, facts: ["虚构读取出现重试。", "分区大小均衡。"], available_operations: [查看 retry, 查看 fetch 延迟, 查看 Worker 状态]}
+    evidence:
+      - {id: scope, aliases: [界定读取范围, 查看测试 job], requires: [], response: "合成 job-cb-b 在 11:00-11:10 读取 40 个分区。"}
+      - {id: retry, aliases: [查看 retry 记录, 查看 fetch 失败], requires: [scope], response: "合成 partition 9 重试 6 次，未发生数据丢失。"}
+      - {id: worker, aliases: [查看 Worker I/O, 查看读取延迟], requires: [scope, retry], response: "合成 worker-b2 网络正常但读 I/O 队列深度为 96。"}
+    panels:
+      retry:
+        kind: table
+        title: 读取重试（合成）
+        columns: [分区, 重试, 数据丢失]
+        rows:
+          - [partition 9, 6 次, 无]
+          - [其他分区, "0", 无]
+      worker:
+        kind: table
+        title: Worker I/O（合成）
+        columns: [Worker, 网络, 读 I/O 队列深度]
+        rows:
+          - [worker-b2, 正常, "96"]
+    rejected_operations:
+      - {match: "重启 Worker|删除文件|跳过重试", reason: "会抹除重试证据，无法验证 I/O 假设。", suggested_next: "查询合成 Worker 容量阈值和速率限制。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许在固定分区下测试一个 I/O 保护变量。"}
+  C:
+    initial: {environment: 合成非生产环境 / celeborn-lab-c, facts: ["虚构限流触发。", "容量尚有余量。"], available_operations: [查看 rate limit, 查看吞吐, 查看容量]}
+    evidence:
+      - {id: scope, aliases: [确认限流范围, 查看测试负载], requires: [], response: "合成 job-cb-c 使用批准的 200 MB/s 测试负载。"}
+      - {id: rate, aliases: [查看 rate limit, 查看限流事件], requires: [scope], response: "合成限流阈值为 120 MB/s，拒绝峰值写入。"}
+      - {id: capacity, aliases: [查看 Worker 容量, 查看磁盘水位], requires: [scope, rate], response: "合成可用空间 54%，磁盘保护阈值未触发。"}
+    panels:
+      rate:
+        kind: table
+        title: 限流（合成）
+        columns: [对象, 值, 结果]
+        rows:
+          - [测试负载, 200 MB/s, 已批准]
+          - [限流阈值, 120 MB/s, 峰值被拒绝]
+      capacity:
+        kind: table
+        title: 容量水位（合成）
+        columns: [指标, 值, 状态]
+        rows:
+          - [可用空间, "54%", 有余量]
+          - [磁盘保护, 未触发, 正常]
+    rejected_operations:
+      - {match: "关闭限流|无上限写入|生产负载", reason: "限流是容量保护的一部分，不能为练习移除。", suggested_next: "比较合成限流前后成功率和延迟。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可测试一个受上限约束的限流值，不能低于保护水位。"}
+  D:
+    initial: {environment: 合成非生产环境 / celeborn-lab-d, facts: ["虚构稳定性问题有多个候选原因。", "未修改任何配置。"], available_operations: [查看分区, 查看延迟, 查看失败]}
+    evidence:
+      - {id: scope, aliases: [确认 job Worker 时间窗, 界定范围], requires: [], response: "合成 job-cb-d 在两台测试 Worker 上运行 15 分钟。"}
+      - {id: latency, aliases: [查看读写延迟, 查看 retry], requires: [scope], response: "合成 P95 读 900ms、写 780ms，retry 仅发生在 worker-d1。"}
+      - {id: pressure, aliases: [查看磁盘 I/O 与分区, 查看容量], requires: [scope, latency], response: "合成 worker-d1 有热点 partition 3 与 I/O 压力；空间仍为 35%。"}
+    panels:
+      latency:
+        kind: table
+        title: 读写延迟（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [P95 读, 900 ms, 偏高]
+          - [P95 写, 780 ms, 偏高]
+          - [retry, 仅 worker-d1, 范围集中]
+      pressure:
+        kind: table
+        title: Worker 压力（合成）
+        columns: [Worker, 热点分区, I/O, 可用空间]
+        rows:
+          - [worker-d1, partition 3, 高, "35%"]
+          - [worker-d2, 无, 正常, 充足]
+    rejected_operations:
+      - {match: "同时改限流和分区|删除磁盘数据", reason: "多变量及删除操作都不能安全归因。", suggested_next: "提出针对热点分区的单变量合成实验。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：必须验证读写延迟、重试和保护水位并恢复原配置。"}

@@ -1,0 +1,98 @@
+# 虚构的非生产模拟数据。别名仅按意图匹配；不会执行任何操作。
+module_id: LIN-03
+variants:
+  A:
+    initial: {environment: synthetic-non-production / fd-lab-a, facts: ["虚构的 demo-api 在测试实验室中报告 EMFILE。"], available_operations: [systemctl_status, cat_proc_limits, lsof, vmstat]}
+    evidence:
+      - {id: scope, aliases: ["识别受影响的 PID", "systemctl status demo-api", "界定 EMFILE 范围"], requires: [], response: "模拟数据：demo-api PID 5151 于 11:10 在 fd-lab-a 产生 EMFILE。"}
+      - {id: limits, aliases: ["cat /proc/5151/limits", "ulimit -n", "检查 nofile 限制"], requires: [scope], response: "模拟数据：PID 的软/硬 Max open files 均为 1024。"}
+      - {id: count, aliases: ["统计打开的描述符", "lsof -p 5151", "检查 fd 使用量"], requires: [scope], response: "模拟数据：PID 有 1019 个打开描述符；系统文件表使用率为 8%。"}
+    panels:
+      limits:
+        kind: table
+        title: 限制与使用（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [软限制, "1024", 接近耗尽]
+          - [硬限制, "1024", 无法在线放宽]
+          - [打开描述符, "1,019", 接近上限]
+      count:
+        kind: table
+        title: 系统文件表（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [系统文件表使用率, "8%", 正常]
+    rejected_operations: [{match: "ulimit -n|systemctl restart|sysctl -w", reason: "在线修改限制或重启不是诊断，且缺少测试服务回滚计划。", suggested_next: "对描述符类型进行分类，并提交有范围限制的 drop-in 验证计划。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：记录原始 1024 限制和恢复时移除 drop-in 后，可进行仅限 demo-api 的 LimitNOFILE 试验。"}
+  B:
+    initial: {environment: synthetic-non-production / fd-lab-b, facts: ["虚构的服务始终低于较高限制，但其描述符数量随时间上升。"], available_operations: [cat_proc_limits, lsof, systemctl_status, journalctl]}
+    evidence:
+      - {id: scope, aliases: ["识别服务 PID", "界定描述符趋势", "systemctl status"], requires: [], response: "模拟数据：demo-worker PID 5222 已在 fd-lab-b 运行 6 小时。"}
+      - {id: limits, aliases: ["cat /proc/5222/limits", "检查限制", "ulimit -n"], requires: [scope], response: "模拟数据：Max open files 为 8192；系统级文件表容量充足。"}
+      - {id: trend, aliases: ["lsof -p 5222", "检查描述符类型", "检查 fd 趋势"], requires: [scope], response: "模拟数据：打开的 socket 从 400 增至 7,840，未伴随相应完成；日志未显示正常关闭事件。"}
+    panels:
+      limits:
+        kind: table
+        title: 限制（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [Max open files, "8192", 未耗尽]
+          - [系统文件表, 容量充足, 非系统级瓶颈]
+      trend:
+        kind: table
+        title: 描述符趋势（合成）
+        columns: [对象, 起始, 当前]
+        rows:
+          - [打开 socket, "400", "7,840"]
+          - [正常关闭事件, "-", 无日志]
+    rejected_operations: [{match: "increase.*nofile|restart", reason: "提高限制会掩盖可能的 socket 生命周期泄漏，而重启会破坏趋势证据。", suggested_next: "保留模拟趋势并请求应用侧关闭路径证据。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：限制扩展被拒绝；可改为记录有界的泄漏复现计划。"}
+  C:
+    initial: {environment: synthetic-non-production / fd-lab-c, facts: ["虚构的主机显示非零交换使用量，但未确认当前应用错误。"], available_operations: [free, vmstat, cat_proc_limits, lsof]}
+    evidence:
+      - {id: scope, aliases: ["界定受影响服务", "识别 PID", "确认症状"], requires: [], response: "模拟数据：demo-api PID 5333 健康；调查由仪表盘交换告警开始。"}
+      - {id: paging, aliases: ["free -m", "vmstat 1 5", "检查交换活动"], requires: [scope], response: "模拟数据：已分配 512MiB swap，但 si/so 保持为 0，MemAvailable 为 9GiB。"}
+      - {id: descriptors, aliases: ["cat /proc/5333/limits", "lsof -p 5333", "检查文件描述符"], requires: [scope], response: "模拟数据：limit=4096，且有 310 个打开描述符；不存在 EMFILE 证据。"}
+    panels:
+      paging:
+        kind: table
+        title: 交换与内存（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [已分配 swap, 512 MiB, 存在但不活跃]
+          - [si/so, "0", 无换页]
+          - [MemAvailable, 9 GiB, 充足]
+      descriptors:
+        kind: table
+        title: 描述符（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [limit, "4096", 未接近]
+          - [打开描述符, "310", 正常]
+          - [EMFILE 证据, 无, 不支持该假设]
+    rejected_operations: [{match: "swapoff|drop_caches|increase.*nofile", reason: "既未证明活跃分页，也未证明描述符耗尽；这些操作会改变健康基线。", suggested_next: "说明证据不足，并定义未来的趋势收集窗口。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：没有变更符合条件；计划门仅接受明确包含不变更回滚的观测。"}
+  D:
+    initial: {environment: synthetic-non-production / fd-lab-d, facts: ["虚构的评审要求安全的 EMFILE 恢复计划，且不能混淆交换与描述符原因。"], available_operations: [systemctl_status, cat_proc_limits, lsof, vmstat]}
+    evidence:
+      - {id: scope, aliases: ["评审受影响的 PID", "界定事件范围", "systemctl status"], requires: [], response: "模拟数据：demo-api PID 5444 是沙箱中唯一出现 EMFILE 的服务。"}
+      - {id: limit_and_count, aliases: ["cat proc limits", "lsof count", "检查 nofile 使用量"], requires: [scope], response: "模拟数据：limit 1024，count 1017，主要为已接受的客户端 socket；系统容量正常。"}
+      - {id: memory_exclusion, aliases: ["vmstat", "检查分页", "检查交换"], requires: [scope], response: "模拟数据：事件窗口内不存在 swap in/out 或 OOM 记录。"}
+    panels:
+      limit_and_count:
+        kind: table
+        title: 限制与计数（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [limit, "1024", 接近耗尽]
+          - [count, "1,017", 主要为客户端 socket]
+          - [系统容量, 正常, 非系统级问题]
+      memory_exclusion:
+        kind: table
+        title: 内存排除项（合成）
+        columns: [检查, 结果, 判断]
+        rows:
+          - [swap in/out, 无, 排除换页]
+          - [OOM 记录, 无, 排除内存压力]
+    rejected_operations: [{match: "systemctl restart|swapoff|ulimit", reason: "评审要求先完成最小化、服务范围限定的测试和描述符生命周期检查，再进行可变操作。", suggested_next: "提交测试 drop-in 计划，包含 pid-limit 验证和回滚到保存的单元状态。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：只有包含 fd 增长观测和精确回滚的单一测试服务限制试验才会被接受。"}

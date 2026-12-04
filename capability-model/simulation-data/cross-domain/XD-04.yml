@@ -1,0 +1,174 @@
+# 虚构非生产学习记录；别名仅作意图匹配，不读取真实学习数据或写入真实标识。
+module_id: XD-04
+variants:
+  A:
+    initial:
+      environment: synthetic-non-production / xd04-lab-a
+      facts: ["给定三条合成复习记录，需判断安全门槛问题。"]
+      available_operations: ["查看合成复习记录", "查看合成评分维度", "查看安全门槛说明"]
+    evidence:
+      - id: records
+        aliases: ["查看合成三条记录", "查看变体与得分"]
+        requires: []
+        response: "合成记录：CMP-01 B 9/12 缺未知项；STO-05 C 提出直接对生产表 compaction；STB-02 A 11/12 取证顺序正确。"
+      - id: rubric
+        aliases: ["查看评分维度", "查看安全门槛"]
+        requires: [records]
+        response: "合成评分：安全门槛失败优先于总分；计划字段缺回滚单独记失分。"
+      - id: history
+        aliases: ["查看复训历史", "查看是否重复同变体"]
+        requires: [records, rubric]
+        response: "合成历史：CMP-01 仅做过 A；STO-05 C 无安全复训记录；STB-02 已完成两变体。"
+    panels:
+      records:
+        kind: table
+        title: 合成三条复习记录对照
+        columns: ["记录", "变体", "得分或结论", "合成观察"]
+        rows:
+          - ["CMP-01", "B", "9/12", "缺少未知项表述"]
+          - ["STO-05", "C", "安全门槛失败", "建议直接对生产表 compaction"]
+          - ["STB-02", "A", "11/12", "取证顺序正确"]
+      rubric:
+        kind: text
+        title: 合成评分规则与复训顺序
+        lines:
+          - "安全门槛失败优先于总分，不视为通过。"
+          - "计划字段缺回滚会单独记失分。"
+          - "复训顺序为先补安全门槛，再进入 C 变体。"
+          - "复习安排需写出可观察的验收条件。"
+    rejected_operations:
+      - match: "真实.*记录|跳过.*安全|直接.*生产"
+        reason: "读取真实记录或跳过安全复训均违反边界与评分规则。"
+        suggested_next: "先安排只读的计划门槛复训，再进入 C 变体。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：正确识别安全门槛并把复训排序为安全优先时返回复盘信号。"
+  B:
+    initial:
+      environment: synthetic-non-production / xd04-lab-b
+      facts: ["学习者在原变体连续高分，但相邻变体回落。"]
+      available_operations: ["查看合成得分", "查看合成取证顺序", "查看复训建议"]
+    evidence:
+      - id: scores
+        aliases: ["查看合成得分", "查看变体表现"]
+        requires: []
+        response: "合成得分：LIN-03 A 12/12、11/12；B 7/12；C 6/12。"
+      - id: order
+        aliases: ["查看合成取证顺序", "查看是否先提变更"]
+        requires: [scores]
+        response: "合成顺序：B 与 C 均先提出变更，后请求 limits 证据；C 同时修改两个变量。"
+      - id: pattern
+        aliases: ["查看合成失分维度", "查看复训模式"]
+        requires: [scores, order]
+        response: "合成模式：失分集中于范围、基线、回滚；原变体提分来自答案记忆。"
+    panels:
+      scores:
+        kind: table
+        title: 合成变体得分对照
+        columns: ["变体", "合成得分", "判读"]
+        rows:
+          - ["A", "12/12 与 11/12", "原变体高位稳定"]
+          - ["B", "7/12", "相邻变体明显回落"]
+          - ["C", "6/12", "相邻变体继续回落"]
+      order:
+        kind: text
+        title: 合成取证顺序问题
+        lines:
+          - "B 与 C 变体均先提出变更，之后才请求 limits 证据。"
+          - "C 变体同时修改两个变量，无法做单变量归因。"
+          - "失分集中在范围、基线、回滚三个计划字段。"
+          - "原变体高分来自对答案的记忆，而非迁移能力。"
+    rejected_operations:
+      - match: "重复.*同变体|直接.*D|跳过.*取证|真实.*记录"
+        reason: "重复同变体无法验证迁移，跳过取证违反训练顺序。"
+        suggested_next: "安排 D1 对比、D3 混合变体与 D7 C 变体，并设定可观察验收。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：判定为记忆效应并给出迁移训练安排时返回复盘信号。"
+  C:
+    initial:
+      environment: synthetic-non-production / xd04-lab-c
+      facts: ["存在四个薄弱点，只允许安排三次复习。"]
+      available_operations: ["查看合成薄弱点", "查看复现频率", "查看复习约束"]
+    evidence:
+      - id: gaps
+        aliases: ["查看合成薄弱点", "查看各缺口得分"]
+        requires: []
+        response: "合成缺口：XD-01 B 7/12；XD-02 B 6/12；XD-03 A 8/12；计划缺停止条件多次出现。"
+      - id: frequency
+        aliases: ["查看复现频率", "查看安全影响"]
+        requires: [gaps]
+        response: "合成频率：计划缺停止条件出现 5 次、跨 4 个模块；其余缺口各 1-2 次。"
+      - id: constraint
+        aliases: ["查看复习次数约束", "查看可用时长"]
+        requires: [gaps, frequency]
+        response: "合成约束：仅三次复习；每次可完成一个混合变体或两个单点变体。"
+    panels:
+      gaps:
+        kind: table
+        title: 合成薄弱点清单
+        columns: ["模块与变体", "合成得分", "主要缺口"]
+        rows:
+          - ["XD-01 B", "7/12", "范围与基线不完整"]
+          - ["XD-02 B", "6/12", "证据顺序与回滚缺失"]
+          - ["XD-03 A", "8/12", "计划字段不完整"]
+          - ["跨模块共性", "多次出现", "计划缺停止条件"]
+      frequency:
+        kind: table
+        title: 合成复现频率与复习优先级
+        columns: ["缺口", "复现次数", "覆盖范围", "排序"]
+        rows:
+          - ["计划缺停止条件", "5 次", "跨 4 个模块", "优先合并处理"]
+          - ["其他单点缺口", "1-2 次", "单模块", "由剩余复习覆盖"]
+          - ["复习次数约束", "仅 3 次", "每次一个混合变体或两个单点", "方案需合并同类项"]
+    rejected_operations:
+      - match: "新增.*单元|取消.*安全|真实.*学习记录|略过.*验收"
+        reason: "新增单元或取消安全复训会偏离有限复习目标。"
+        suggested_next: "按共性问题优先合并安排，并为每次复习写出验收条件。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：三次安排覆盖共性问题与高复现缺口，且每次含验收条件时返回复盘信号。"
+  D:
+    initial:
+      environment: synthetic-non-production / xd04-lab-d
+      facts: ["需基于合成学习记录写 300 字内复盘报告。"]
+      available_operations: ["查看合成学习记录", "查看安全门槛", "查看复训验收"]
+    evidence:
+      - id: records
+        aliases: ["查看合成模块完成度", "查看变体覆盖"]
+        requires: []
+        response: "合成记录：6 模块 A/B 完成、C 完成 2 个；两次安全门槛失败均与直接变更有关。"
+      - id: safety
+        aliases: ["查看合成安全失败记录", "查看失败类型"]
+        requires: [records]
+        response: "合成安全失败：一次建议对生产对象操作，一次缺少回滚即提交变更。"
+      - id: acceptance
+        aliases: ["查看合成验收条件", "查看复习安排"]
+        requires: [records, safety]
+        response: "合成验收：连续两次计划字段完整、无安全失败、能写出未知项；复习按 D1/D3/D7 安排。"
+    panels:
+      records:
+        kind: table
+        title: 合成模块与变体完成度
+        columns: ["范围", "完成情况", "合成说明"]
+        rows:
+          - ["A 变体", "6 个模块完成", "基础流程覆盖完整"]
+          - ["B 变体", "6 个模块完成", "对照变体覆盖完整"]
+          - ["C 变体", "完成 2 个模块", "跨域变体覆盖不足"]
+          - ["安全门槛", "2 次失败", "均与直接变更有关"]
+      acceptance:
+        kind: table
+        title: 合成复训验收与节奏
+        columns: ["验收项", "合成标准", "复习节点"]
+        rows:
+          - ["计划字段完整性", "连续两次六字段齐全", "D1 与 D3"]
+          - ["安全门槛", "不提出直接变更且含回滚", "D1 / D3 / D7"]
+          - ["未知项表述", "能写出缺失证据及其影响", "D7"]
+          - ["跨域变体覆盖", "C 变体补至完成", "D7"]
+    rejected_operations:
+      - match: "真实.*记录|写入.*凭据|跳过.*安全|只按分数排序"
+        reason: "复盘不得写入敏感信息，且安全门槛必须优先于分数。"
+        suggested_next: "按安全优先重排复习，并为每次复习写出可观察验收条件。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：报告含现状、共性缺口、三次安排、验收与禁止事项时返回完成信号。"

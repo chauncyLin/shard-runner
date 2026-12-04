@@ -1,0 +1,177 @@
+# 虚构非生产主机与组件数据；别名仅作意图匹配，不执行任何命令、查询或变更。
+module_id: XD-01
+variants:
+  A:
+    initial:
+      environment: synthetic-non-production / xd01-lab-a
+      facts: ["合成网关 gw-demo 在 10:02 起 5xx 升至 4%，错误集中在 gw-demo-3。"]
+      available_operations: ["查看合成范围", "查看合成主机资源", "查看合成组件实例症状"]
+    evidence:
+      - id: scope
+        aliases: ["确认网关合成范围", "查看实例与时间窗"]
+        requires: []
+        response: "合成范围：gw-demo-1..3、10:00-10:20、错误按实例统计；排除真实主机与生产流量。"
+      - id: host
+        aliases: ["查看合成主机 load 与内存", "查看 cpu iowait swap"]
+        requires: [scope]
+        response: "合成主机 H-A：load 4.2、CPU 22%、iowait 3%、si/so 0、可用内存 46%，未换页。"
+      - id: component
+        aliases: ["查看合成 fd 与连接状态", "查看 CLOSE_WAIT"]
+        requires: [scope, host]
+        response: "合成实例 gw-demo-3：fd 63,980/65,536、CLOSE_WAIT 9,870、P95 1.8s；其他实例 fd 低于 8,000。"
+    panels:
+      host:
+        kind: table
+        title: 合成主机资源对照
+        columns: ["指标", "合成观测值", "判读"]
+        rows:
+          - ["load 1 分钟", "4.2", "高于合成基线 2.0"]
+          - ["CPU 使用率", "22%", "未饱和"]
+          - ["iowait", "3%", "存储侧无明显等待"]
+          - ["swap in / out", "0 / 0", "未发生换页"]
+          - ["可用内存", "46%", "内存压力不足"]
+      component:
+        kind: table
+        title: 合成实例连接容量面板
+        columns: ["实例", "文件描述符使用", "CLOSE_WAIT", "P95 延迟"]
+        rows:
+          - ["gw-demo-1", "7,100 / 65,536", "120", "210ms"]
+          - ["gw-demo-2", "7,860 / 65,536", "180", "240ms"]
+          - ["gw-demo-3", "63,980 / 65,536", "9,870", "1.8s"]
+    rejected_operations:
+      - match: "重启|kill|调整.*生产|真实.*主机|关闭.*限制"
+        reason: "重启或修改真实限制会清除现场并越过合成只读边界。"
+        suggested_next: "请求 CLOSE_WAIT 对应下游端点与连接池配置的合成证据。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：字段完整时仅返回测试实例单变量实验资格，不执行任何变更。"
+  B:
+    initial:
+      environment: synthetic-non-production / xd01-lab-b
+      facts: ["三个合成服务 P95 同时升高，团队提议扩容主机。"]
+      available_operations: ["查看合成范围", "查看合成主机资源", "查看合成下游证据"]
+    evidence:
+      - id: scope
+        aliases: ["确认三服务范围", "查看对照窗口"]
+        requires: []
+        response: "合成范围：service-a/b/c、14:10-14:25、同一入口与负载口径。"
+      - id: host
+        aliases: ["查看合成三台主机资源", "查看 cpu 内存 iowait"]
+        requires: [scope]
+        response: "合成主机：CPU 18-31%、可用内存 42%、iowait 低于 4%、无换页、设备 await 正常。"
+      - id: downstream
+        aliases: ["查看合成共享下游延迟", "查看 trace 耗时占比"]
+        requires: [scope, host]
+        response: "合成共享下游 shared-svc：P95 90ms 升至 760ms；三服务慢请求中 84% 耗时集中在该调用段。"
+    panels:
+      host:
+        kind: table
+        title: 合成三台主机资源对照
+        columns: ["主机", "CPU", "可用内存", "iowait", "判读"]
+        rows:
+          - ["H-b1", "18%", "44%", "低于 4%", "无资源饱和"]
+          - ["H-b2", "31%", "42%", "低于 4%", "无资源饱和"]
+          - ["H-b3", "26%", "43%", "低于 4%", "无资源饱和"]
+          - ["三台合计", "无换页", "稳定", "低于 4%", "不支持扩容"]
+      downstream:
+        kind: text
+        title: 合成共享下游耗时旁证
+        lines:
+          - "共享下游 shared-svc 的 P95 由 90ms 升至 760ms。"
+          - "三个合成服务慢请求中 84% 的耗时集中在这段调用。"
+          - "对照窗口同为 14:10-14:25，入口与负载口径一致。"
+          - "主机侧容量与设备延迟正常，扩容不能解释同时抬升。"
+    rejected_operations:
+      - match: "扩容|增加.*节点|重启.*服务|真实.*集群"
+        reason: "无主机资源证据支持扩容，且真实操作不在模拟范围。"
+        suggested_next: "请求各服务重试次数与共享下游实例分布的合成证据。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：仅可为单个测试服务提交单变量重试策略实验，并返回资格，不生成真实结果。"
+  C:
+    initial:
+      environment: synthetic-non-production / xd01-lab-c
+      facts: ["合成组件报打开文件失败，同时出现磁盘告警与一次保留策略发布。", "只允许一次沙盒变更。"]
+      available_operations: ["查看合成范围", "查看合成文件系统", "查看合成进程限制与变更"]
+    evidence:
+      - id: scope
+        aliases: ["确认组件与主机范围", "查看发布记录"]
+        requires: []
+        response: "合成范围：cmp-demo、主机 H-B、11:55-12:15；11:58 执行 log retention 7d 到 90d 的合成发布。"
+      - id: filesystem
+        aliases: ["查看合成 df 与 inode", "查看文件系统使用率"]
+        requires: [scope]
+        response: "合成文件系统：数据盘 used 71%、inode used 96%、util 44%、await 12ms。"
+      - id: limits
+        aliases: ["查看合成 fd 与 limits", "查看打开文件失败计数"]
+        requires: [scope, filesystem]
+        response: "合成进程：open fd 12,410/16,384；写入错误 318/min；日志出现 Too many open files。"
+    panels:
+      filesystem:
+        kind: table
+        title: 合成文件系统容量双视图
+        columns: ["维度", "合成占用", "参考阈值", "判读"]
+        rows:
+          - ["数据盘容量", "71%", "80% 预警", "容量尚未触顶"]
+          - ["inode 使用", "96%", "85% 预警", "inode 接近耗尽"]
+          - ["util", "44%", "70% 关注", "设备未饱和"]
+          - ["await", "12ms", "20ms 关注", "延迟正常"]
+      limits:
+        kind: text
+        title: 合成进程限制与变更旁证
+        lines:
+          - "11:58 合成发布将日志保留策略由 7 天调整为 90 天。"
+          - "进程打开 12,410 / 16,384 个文件描述符，写入错误 318 次/分钟。"
+          - "日志出现 Too many open files，失败集中在保留策略发布之后。"
+          - "磁盘容量与设备延迟均正常，指向 inode 消耗而非带宽。"
+    rejected_operations:
+      - match: "清理.*磁盘|删除.*日志|重启|关闭.*审计|真实.*路径"
+        reason: "清理或删除会破坏证据，且真实路径与关闭审计均被禁止。"
+        suggested_next: "请求 inode 消耗来源与轮转配置差异的合成证据，再提交只回退保留策略的计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：完整计划可登记为一次仅回退保留策略的沙箱实验，并返回预设结果与回滚检查。"
+  D:
+    initial:
+      environment: synthetic-non-production / xd01-lab-d
+      facts: ["合成事件 09:40-10:05，需完成跨域复盘报告。"]
+      available_operations: ["查看合成时间线", "查看合成证据汇总"]
+    evidence:
+      - id: scope
+        aliases: ["确认复盘范围", "查看事件窗口"]
+        requires: []
+        response: "合成范围：单实例 fd 达 64,900、错误率 4.6%、下游 P95 正常、10:06 配置回滚、10:12 回落至 0.4%。"
+      - id: timeline
+        aliases: ["查看合成时间线", "查看回滚记录"]
+        requires: [scope]
+        response: "合成时间线：09:58 连接增长、10:01 fd 峰值、10:02 错误率上升、10:06 回滚、10:12 恢复。"
+      - id: evidence
+        aliases: ["查看合成主机与组件证据", "查看干扰项"]
+        requires: [scope, timeline]
+        response: "合成证据：主机 CPU 24%、无换页；另一实例有 GC 告警但不在错误集合；缺失项为连接释放原因。"
+    panels:
+      timeline:
+        kind: table
+        title: 合成事件时间线
+        columns: ["时间", "合成事件", "对应信号"]
+        rows:
+          - ["09:58", "连接数开始增长", "下游连接建立速率上升"]
+          - ["10:01", "文件描述符达峰值 64,900", "单实例容量接近上限"]
+          - ["10:02", "错误率升至 4.6%", "5xx 集中在单实例"]
+          - ["10:06", "配置回滚", "连接上限与连接池复位"]
+          - ["10:12", "错误率回落至 0.4%", "下游 P95 全程正常"]
+      evidence:
+        kind: text
+        title: 合成证据汇编与干扰项
+        lines:
+          - "主机侧：CPU 24%、无换页，排除主机资源枯竭。"
+          - "实例侧：错误集合仅含单实例，其他实例指标平稳。"
+          - "干扰项：另一实例存在 GC 告警，但不在错误集合内。"
+          - "未知项：连接未被释放的具体原因仍缺合成证据。"
+    rejected_operations:
+      - match: "重启|真实.*日志|补充.*生产数据"
+        reason: "重启或引入真实数据会违背复盘只读与合成要求。"
+        suggested_next: "请求 CLOSE_WAIT 端点与连接池配置的合成证据，并补写未知项。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：报告含范围、证据链、置信度、未知项、受控验证与回滚时返回复盘完成信号。"

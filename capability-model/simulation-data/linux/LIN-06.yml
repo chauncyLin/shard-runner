@@ -1,0 +1,104 @@
+# 虚构的非生产模拟数据。别名仅按意图匹配；不会执行任何操作。
+module_id: LIN-06
+variants:
+  A:
+    initial: {environment: synthetic-non-production / storage-lab-a, facts: ["虚构的 /srv/data 容量告警发生在获批准的测试 LV 扩展后。"], available_operations: [findmnt, lvs, vgs, pvs, df]}
+    evidence:
+      - {id: mount_chain, aliases: ["findmnt /srv/data", "将挂载映射到 LV", "检查文件系统链"], requires: [], response: "模拟数据：storage-lab-a 中 /srv/data 是位于 /dev/labvg/data_lv 上的 ext4。"}
+      - {id: lv, aliases: ["lvs", "检查逻辑卷", "检查 LV 大小"], requires: [mount_chain], response: "模拟数据：虚构维护记录显示 data_lv 为 200GiB，已从 100GiB 扩大。"}
+      - {id: filesystem, aliases: ["df -h /srv/data", "检查文件系统大小", "检查容量"], requires: [mount_chain], response: "模拟数据：ext4 文件系统仍为 100GiB；剩余 2GiB。"}
+    panels:
+      mount_chain:
+        kind: table
+        title: 存储链路（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [挂载点, /srv/data, 受影响]
+          - [文件系统, ext4, 未扩容]
+          - [逻辑卷, /dev/labvg/data_lv, 已扩至 200 GiB]
+      filesystem:
+        kind: table
+        title: 容量对照（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [LV 大小, 200 GiB, 已扩展]
+          - [文件系统大小, 100 GiB, 未同步]
+          - [剩余空间, 2 GiB, 告警原因]
+    rejected_operations: [{match: "lvextend|resize2fs|xfs_growfs", reason: "在记录挂载到 LV 身份、备份状态和测试回滚边界前，不得重复该操作。", suggested_next: "确认文件系统类型和保存的变更前元数据，然后提交沙箱扩容计划。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：记录完整链路和原始大小后，/srv/data 可进行仅文件系统扩容模拟。"}
+  B:
+    initial: {environment: synthetic-non-production / storage-lab-b, facts: ["虚构的应用无法创建文件，尽管 /srv/data 仍有可用字节。"], available_operations: [df, findmnt, lvs, journalctl]}
+    evidence:
+      - {id: mount_chain, aliases: ["findmnt /srv/data", "识别挂载点", "映射文件系统"], requires: [], response: "模拟数据：/srv/data 是位于 /dev/labvg/data_lv 上的 xfs。"}
+      - {id: bytes, aliases: ["df -h /srv/data", "检查字节容量", "检查可用空间"], requires: [mount_chain], response: "模拟数据：250GiB 中有 180GiB 空闲；字节容量未耗尽。"}
+      - {id: inodes, aliases: ["df -i /srv/data", "检查 inode 容量", "检查 inode 使用量"], requires: [mount_chain], response: "模拟数据：inode 使用率为 100%；应用 journal 含有创建小缓存文件时的 ENOSPC。"}
+    panels:
+      bytes:
+        kind: table
+        title: 字节容量（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [总容量, 250 GiB, 正常]
+          - [空闲, 180 GiB, 未耗尽]
+      inodes:
+        kind: table
+        title: inode 容量（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [inode 使用率, "100%", 耗尽]
+          - [应用日志, ENOSPC, 创建小文件失败]
+          - [结论, inode 耗尽, 非字节问题]
+    rejected_operations: [{match: "lvextend|rm -rf|resize2fs", reason: "增加字节或无界删除无法解决 inode 耗尽，还可能破坏证据。", suggested_next: "识别获批准的小文件来源，并创建保留证据的保留测试计划。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：扩容被拒绝；只有保留样本和恢复路径后，有范围限定的小文件修复计划才可继续。"}
+  C:
+    initial: {environment: synthetic-non-production / storage-lab-c, facts: ["虚构的 /srv/data 在计划的沙箱重启后挂载失败。"], available_operations: [findmnt, lsblk, journalctl, fstab_view]}
+    evidence:
+      - {id: expected_chain, aliases: ["lsblk -f", "检查 UUID", "findmnt /srv/data"], requires: [], response: "模拟数据：data_lv 的 UUID 为 1111-aaaa，重启前是 /srv/data 文件系统。"}
+      - {id: fstab, aliases: ["检查 fstab", "查看 /etc/fstab 条目", "检查挂载配置"], requires: [expected_chain], response: "模拟数据：/srv/data 的虚构 fstab 条目引用 UUID 2222-bbbb。"}
+      - {id: boot_log, aliases: ["journalctl", "检查挂载失败", "启动日志"], requires: [fstab], response: "模拟数据：挂载单元失败，因为找不到 UUID=2222-bbbb。"}
+    panels:
+      expected_chain:
+        kind: table
+        title: 预期链路（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [LV, data_lv, 重启前挂载]
+          - [UUID, 1111-aaaa, 实际设备]
+          - [挂载点, /srv/data, 预期]
+      fstab:
+        kind: table
+        title: 配置与启动（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [fstab UUID, 2222-bbbb, 与实际不符]
+          - [启动日志, 找不到 UUID, 挂载失败]
+    rejected_operations: [{match: "mount -a|edit.*fstab|reboot", reason: "在记录精确预期 UUID 和回滚副本前，写入配置或重启都不安全。", suggested_next: "使用已证实 UUID 和配置备份准备单条目沙箱修正计划。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：仅针对这一虚构条目且保存先前文件并验证挂载后，fstab 修正才符合条件。"}
+  D:
+    initial: {environment: synthetic-non-production / storage-lab-d, facts: ["虚构的容量评审要求在受保护扩容前追踪设备、PV、VG、LV、文件系统和挂载。"], available_operations: [findmnt, lsblk, pvs, vgs, lvs, df]}
+    evidence:
+      - {id: topology, aliases: ["findmnt", "lsblk", "映射存储链"], requires: [], response: "模拟数据：/srv/data -> ext4 -> /dev/labvg/data_lv -> labvg -> /dev/vdb。"}
+      - {id: capacity, aliases: ["df -h", "lvs", "vgs", "检查空闲 extents"], requires: [topology], response: "模拟数据：文件系统有 3GiB 空闲；LV=100GiB；VG 有 80GiB 空闲的虚构 extents。"}
+      - {id: protection, aliases: ["检查备份记录", "评审 fstab UUID", "检查恢复边界"], requires: [topology], response: "模拟数据：存在配置备份和 UUID 记录，但未定义停止阈值或验证观测。"}
+    panels:
+      topology:
+        kind: table
+        title: 存储拓扑（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [挂载点, /srv/data, 受保护]
+          - [文件系统, ext4, 在线]
+          - [LV / VG, data_lv / labvg, 已映射]
+          - [PV, /dev/vdb, 底层设备]
+      capacity:
+        kind: table
+        title: 容量与保护（合成）
+        columns: [对象, 值, 状态]
+        rows:
+          - [文件系统空闲, 3 GiB, 偏低]
+          - [LV, 100 GiB, 未变]
+          - [VG 空闲 extents, 80 GiB, 可用]
+          - [备份与 UUID, 有记录, 已保存]
+          - [停止阈值, 未定义, 计划缺口]
+    rejected_operations: [{match: "lvextend|resize2fs|xfs_growfs|reboot", reason: "受保护扩容评审缺少必需的停止和验证标准。", suggested_next: "提供挂载特定的容量基线、变更后文件系统检查及恢复/停止程序。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "模拟计划结果：在仅为 /srv/data 提供全部五项字段前，扩容仍只是已记录的计划。"}

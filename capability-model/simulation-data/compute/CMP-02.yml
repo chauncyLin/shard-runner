@@ -1,0 +1,164 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-02
+variants:
+  A:
+    initial:
+      environment: 合成非生产环境 / aqe-lab-a
+      facts: ["虚构查询有固定数据快照与并发。", "未启用任何真实优化。"]
+      available_operations: [查看优化前 EXPLAIN, 查看时长, 查看 Shuffle]
+    evidence:
+      - id: scope
+        aliases: [确认查询和数据快照, 界定对照范围]
+        requires: []
+        response: "合成查询 q-a，数据快照 ds-1，并发 4，缓存关闭。"
+      - id: before_plan
+        aliases: [查看优化前 EXPLAIN, 查看运行计划]
+        requires: [scope]
+        response: "合成计划：200 个静态分区，SortMergeJoin。"
+      - id: baseline
+        aliases: [查看基线时长, 查看 Shuffle 字节]
+        requires: [scope, before_plan]
+        response: "合成基线：时长 420 秒，Shuffle 820 GB，P95 Task 38 秒。"
+    panels:
+      baseline:
+        kind: table
+        title: 优化前基线（合成）
+        columns: [指标, 基线, 备注]
+        rows:
+          - [运行时长, 420 s, 单次对照]
+          - [Shuffle, 820 GB, 静态 200 分区]
+          - [P95 Task, 38 s, 快照 ds-1]
+      before_plan:
+        kind: text
+        title: 优化前计划（合成）
+        lines:
+          - 200 static partitions
+          - SortMergeJoin
+    rejected_operations:
+      - match: "同时开启 AQE 和广播|生产参数"
+        reason: "同时改变多个变量无法得出优化归因。"
+        suggested_next: "仅比较合成 AQE 开关，并保持快照、并发和缓存不变。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：仅 AQE 对照可用；验证时长、Shuffle、P95 与结果校验。"
+  B:
+    initial:
+      environment: 合成非生产环境 / aqe-lab-b
+      facts: ["虚构小表可能适合广播。", "广播风险尚未确认。"]
+      available_operations: [查看表大小, 查看 Join 计划, 查看 Executor 指标]
+    evidence:
+      - id: scope
+        aliases: [确认 Join 范围, 查看数据版本]
+        requires: []
+        response: "合成查询 q-b 使用固定维表 d-7 和事实表 f-7。"
+      - id: sizes
+        aliases: [查看表大小, 查看广播候选]
+        requires: [scope]
+        response: "合成大小：维表 46 MB，事实表 510 GB。"
+      - id: plan
+        aliases: [查看 EXPLAIN, 查看 Join 类型]
+        requires: [scope, sizes]
+        response: "合成计划当前为 SortMergeJoin；Executor 内存余量充足。"
+    panels:
+      sizes:
+        kind: table
+        title: 表规模（合成）
+        columns: [表, 大小, 广播候选]
+        rows:
+          - [d-7, 46 MB, 是]
+          - [f-7, 510 GB, 否]
+      plan:
+        kind: text
+        title: Join 计划（合成）
+        lines:
+          - "current: SortMergeJoin"
+          - "executor memory headroom: sufficient"
+    rejected_operations:
+      - match: "提高所有阈值|直接广播生产表"
+        reason: "阈值与数据规模需在受控测试中验证，不能外推到生产。"
+        suggested_next: "提交只改变广播阈值的合成对照计划。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：允许测试广播候选，并以结果一致性、时长和内存边界验收。"
+  C:
+    initial:
+      environment: 合成非生产环境 / aqe-lab-c
+      facts: ["虚构 AQE 运行后任务数量变化。", "查询文本保持不变。"]
+      available_operations: [查看前后计划, 查看 Task 分位数, 查看 CPU 小时]
+    evidence:
+      - id: scope
+        aliases: [确认相同工作负载, 查看缓存状态]
+        requires: []
+        response: "合成 q-c 使用同一快照、并发 2，冷缓存。"
+      - id: plans
+        aliases: [查看前后 EXPLAIN, 查看 AQE 计划]
+        requires: [scope]
+        response: "合成结果：运行计划将 200 个 Shuffle 分区合并为 64 个。"
+      - id: cost
+        aliases: [查看 CPU 小时, 查看 P50 P95 Task]
+        requires: [scope, plans]
+        response: "合成指标：P95 从 32 秒到 29 秒，CPU 小时从 18 到 23。"
+    panels:
+      plans:
+        kind: table
+        title: 分区与成本（合成）
+        columns: [指标, 优化前, 优化后]
+        rows:
+          - [Shuffle 分区, "200", "64"]
+          - [P95 Task, 32 s, 29 s]
+          - [CPU 小时, "18", "23"]
+      cost:
+        kind: table
+        title: 成本变化（合成）
+        columns: [指标, 变化, 判断]
+        rows:
+          - [时长, 略降, 改善有限]
+          - [CPU 小时, "+5", 成本上升]
+    rejected_operations:
+      - match: "只看一次更快|发布优化"
+        reason: "时长改善同时伴随成本上升，需按完整指标判断。"
+        suggested_next: "查询合成总时长与 Shuffle 基线并定义成功阈值。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：计划必须同时限制 CPU 小时并保留恢复 AQE 配置的方法。"
+  D:
+    initial:
+      environment: 合成非生产环境 / aqe-lab-d
+      facts: ["虚构查询性能波动。", "未确认是分区还是缓存影响。"]
+      available_operations: [查看分区, 查看缓存状态, 查看运行时长]
+    evidence:
+      - id: scope
+        aliases: [界定重复运行范围, 查看并发]
+        requires: []
+        response: "合成 q-d 的三次运行使用同一快照，但缓存状态不同。"
+      - id: cache
+        aliases: [查看缓存状态, 查看读取指标]
+        requires: [scope]
+        response: "合成首次冷缓存 510 秒，后两次热缓存为 310 与 305 秒。"
+      - id: partitions
+        aliases: [查看分区计划, 查看 Task 分布]
+        requires: [scope, cache]
+        response: "合成计划均为 160 分区，P95 Task 基本一致。"
+    panels:
+      cache:
+        kind: table
+        title: 三次运行（合成）
+        columns: [运行, 缓存状态, 时长]
+        rows:
+          - ["1", 冷缓存, 510 s]
+          - ["2", 热缓存, 310 s]
+          - ["3", 热缓存, 305 s]
+      partitions:
+        kind: table
+        title: 分区与 Task（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [分区数, "160", 三次一致]
+          - [P95 Task, 基本一致, 非分区差异]
+    rejected_operations:
+      - match: "宣称分区优化成功|混合冷热结果"
+        reason: "缓存状态不一致，不能将运行差异归因于分区。"
+        suggested_next: "固定合成缓存规则后建立新的时长与 Shuffle 基线。"
+    plan_gate:
+      required_fields: [scope, baseline, change, validation, stop_condition, rollback]
+      result: "合成结果：只有缓存状态固定时，才允许单变量分区实验。"

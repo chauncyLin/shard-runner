@@ -1,0 +1,108 @@
+# 虚构非生产组件监控数据；不写入规则、不发送通知。
+module_id: COM-09
+variants:
+  A:
+    initial: {environment: "synthetic-non-production / monitor-lab-a", facts: ["虚构服务的延迟规则待评审。"], available_operations: ["查看合成指标", "查看合成规则", "查看合成测试接收端"]}
+    evidence:
+      - {id: scope, aliases: ["确认监控范围", "查看 run id receiver"], requires: [], response: "合成范围：svc-demo-a、rule-demo-a、run-demo-a、receiver-demo-a；排除生产路由。"}
+      - {id: baseline, aliases: ["查看 component metrics", "查看 latency baseline labels"], requires: [scope], response: "合成基线：P95=180ms，分母为 5m 请求数，标签限 env=lab、service=svc-demo-a。"}
+      - {id: route, aliases: ["查看 alert rule", "查看 route deduplication suppression"], requires: [scope, baseline], response: "合成规则：P95>400ms 持续 10m；路由仅 receiver-demo-a，去重 15m，无维护抑制。"}
+    panels:
+      baseline:
+        kind: table
+        title: 指标基线（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [P95, 180 ms, 基线]
+          - [分母, 5m 请求数, 已定义]
+          - [标签范围, env=lab / service=svc-demo-a, 已限定]
+      route:
+        kind: table
+        title: 规则与路由（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [触发条件, P95>400ms 持续 10m, 单一信号]
+          - [路由, receiver-demo-a, 测试接收端]
+          - [去重, 15m, 已配置]
+          - [维护抑制, 无, 缺口]
+    rejected_operations:
+      - {match: "发送.*告警|发布.*规则|真实.*receiver|修改.*route", reason: "通知和规则发布被禁止，且必须先测试完整告警生命周期。", suggested_next: "请求合成测试触发/恢复证据，并提交只改变 rule-demo-a 阈值的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：计划需验证触发、去重、抑制、恢复与规则移除，且仅指向测试接收端；不会发送通知。"}
+  B:
+    initial: {environment: "synthetic-non-production / monitor-lab-b", facts: ["虚构复制健康规则有标签范围风险。"], available_operations: ["查看合成复制指标", "查看合成标签", "查看合成路由"]}
+    evidence:
+      - {id: scope, aliases: ["确认规则范围", "查看合成维护窗"], requires: [], response: "合成范围：rule-demo-b、cluster-demo-b、run-demo-b、维护窗 01:00-01:20。"}
+      - {id: labels, aliases: ["查看 labels", "查看 metrics denominator"], requires: [scope], response: "合成标签：未限制 partition 标签，基数 18k；复制健康分母为受控 12 分区。"}
+      - {id: route, aliases: ["查看 route", "查看 suppression deduplication"], requires: [scope, labels], response: "合成路由：仅 receiver-demo-b；维护窗抑制已模拟，去重 10m。"}
+    panels:
+      labels:
+        kind: table
+        title: 标签与基数（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [partition 标签, 未限制, 基数风险]
+          - [基数, 18k, 偏高]
+          - [健康分母, 12 分区, 受控]
+      route:
+        kind: table
+        title: 路由与抑制（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [路由, receiver-demo-b, 仅测试接收端]
+          - [维护窗抑制, 已模拟, 正常]
+          - [去重, 10m, 已配置]
+    rejected_operations:
+      - {match: "发布.*规则|通知.*生产|修改.*告警|真实", reason: "扩大标签、发布规则或通知生产均不可执行，且尚未限定测试接收端。", suggested_next: "提交只收窄合成标签范围的计划，并验证触发、抑制和恢复。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：资格计划要求复制基线、标签/分母、路由、测试接收端、生命周期和移除规则回滚。"}
+  C:
+    initial: {environment: "synthetic-non-production / monitor-lab-c", facts: ["虚构资源告警出现重复事件。"], available_operations: ["查看合成资源", "查看合成去重", "查看合成事件"]}
+    evidence:
+      - {id: scope, aliases: ["确认事件范围", "查看合成 receiver"], requires: [], response: "合成范围：node-demo-c、rule-demo-c、receiver-demo-c、run-demo-c。"}
+      - {id: baseline, aliases: ["查看 resource baseline", "查看告警阈值窗口"], requires: [scope], response: "合成基线：CPU 42%，规则为 CPU>80% 持续 5m，固定标签范围。"}
+      - {id: lifecycle, aliases: ["查看 deduplication", "查看 trigger resolved"], requires: [scope, baseline], response: "合成事件：同一指纹 4 次触发，去重键遗漏 run ID；恢复事件已在 receiver-demo-c 模拟。"}
+    panels:
+      baseline:
+        kind: table
+        title: 资源基线（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [CPU, "42%", 基线]
+          - [触发规则, "CPU>80% 持续 5m", 阈值]
+          - [标签范围, 固定, 正常]
+      lifecycle:
+        kind: table
+        title: 告警生命周期（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [触发次数, "4", 同一指纹]
+          - [去重键, 遗漏 run ID, 重复原因]
+          - [恢复事件, 已模拟, 接收端验证]
+    rejected_operations:
+      - {match: "ack|send|发布|删除.*规则|真实", reason: "确认、发送、发布或删除真实告警均不允许，且需要只测一个变量。", suggested_next: "提交只改变合成去重键的计划，并验证触发、恢复和清理。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：完整计划可测试去重键，验证资源阈值、触发/恢复、测试接收端与移除规则。"}
+  D:
+    initial: {environment: "synthetic-non-production / monitor-lab-d", facts: ["虚构可用性告警需评估业务影响。", "所有数据均为合成。"], available_operations: ["查看合成可用性", "查看合成业务影响", "查看合成规则移除"]}
+    evidence:
+      - {id: scope, aliases: ["评审监控范围", "查看合成运行 ID"], requires: [], response: "合成范围：api-demo-d、rule-demo-d、run-demo-d、receiver-demo-d；仅测试环境。"}
+      - {id: impact, aliases: ["查看 availability", "查看 business impact baseline"], requires: [scope], response: "合成指标：可用性 99.96%，5m 失败 12/30k；业务影响仅为虚构测试订单延迟。"}
+      - {id: cleanup, aliases: ["查看 alert rule", "查看 removal resolved"], requires: [scope, impact], response: "合成清理：原规则/路由导出已存档，测试触发和恢复已模拟，等待移除步骤评审。"}
+    panels:
+      impact:
+        kind: table
+        title: 可用性与影响（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [可用性, "99.96%", 基线内]
+          - [5m 失败, 12/30k, 正常波动]
+          - [业务影响, 虚构订单延迟, 仅测试]
+      cleanup:
+        kind: table
+        title: 清理与回退（合成）
+        columns: [对象, 状态, 判断]
+        rows:
+          - [原规则/路由导出, 已存档, 可恢复]
+          - [测试触发与恢复, 已模拟, 闭环验证]
+          - [移除步骤, 待评审, 回滚前提]
+    rejected_operations:
+      - {match: "通知.*生产|发布|删除.*路由|真实", reason: "生产通知、发布或删除路由被禁止，且业务影响需保留在合成环境。", suggested_next: "提交只改变 rule-demo-d 窗口的计划，验证完整闭环并移除测试规则。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：资格要求可用性基线、业务影响、测试接收端、触发/恢复、停止线和恢复原规则/路由。"}

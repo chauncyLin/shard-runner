@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>仿真训练工作区 · shard-runner</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="hud topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">SR</span>
+        <div class="brand-text">
+          <strong>SHARD·RUNNER</strong>
+          <span>SIMULATION CONSOLE</span>
+        </div>
+      </div>
+      <div class="status">
+        <span class="light" aria-hidden="true"></span>
+        <span id="status-text">STANDBY</span>
+      </div>
+      <div class="controls">
+        <label class="field"><span>SCENARIO</span>
+          <select id="scenario"></select>
+        </label>
+        <label class="field"><span>VARIANT</span>
+          <select id="variant">
+            <option>A</option>
+            <option>B</option>
+            <option>C</option>
+            <option>D</option>
+          </select>
+        </label>
+        <button id="start" type="button">BOOT SESSION</button>
+      </div>
+    </header>
+
+    <section class="hud env-window" aria-live="polite">
+      <div class="env-chrome">
+        <span class="env-tool" id="env-tool">SCENARIO ENVIRONMENT</span>
+      </div>
+      <p class="env-headline" id="env-headline">BOOT A SESSION TO BUILD THE MATCHING SIMULATION ENVIRONMENT.</p>
+      <p class="env-meta" id="env-meta">SESSION NOT STARTED</p>
+      <div class="env-tabs" id="env-tabs"></div>
+      <div class="scan-row">
+        <div class="scan" aria-hidden="true"><span id="scan-fill"></span></div>
+        <span class="scan-label" id="scan-label">EVIDENCE 0 / 0</span>
+      </div>
+      <div class="env-prompt">
+        <span class="prompt-sigil" aria-hidden="true">›</span>
+        <span id="env-prompt">synthetic-lab:~$</span><span class="caret" aria-hidden="true"></span>
+      </div>
+    </section>
+
+    <main class="layout">
+      <section class="hud col">
+        <h2><span class="idx">01</span>取证输入</h2>
+        <h3>KNOWN FACTS</h3>
+        <div id="facts" class="facts">
+          <div class="empty">AWAITING SESSION</div>
+        </div>
+        <h3>ALLOWED OPERATIONS</h3>
+        <div id="operations" class="chips"></div>
+        <div id="transcript" class="transcript" aria-live="polite">
+          <div class="empty">会话启动后显示取证记录</div>
+        </div>
+        <form id="input-form" class="input-row">
+          <label class="sr-only" for="input">输入</label>
+          <input id="input" autocomplete="off" placeholder="INPUT READ-ONLY QUERY OR /status /panel /workspace" />
+          <button type="submit">SEND</button>
+        </form>
+      </section>
+
+      <section class="hud col wide">
+        <h2><span class="idx">02</span>证据与面板</h2>
+        <div id="evidence" class="stack">
+          <div class="empty-state">
+            <div class="ring" aria-hidden="true"></div>
+            <p>AWAITING SESSION</p>
+            <small>启动会话后按场景构建证据视图</small>
+          </div>
+        </div>
+      </section>
+
+      <section class="hud col">
+        <h2><span class="idx">03</span>计划与复盘</h2>
+        <form id="plan-form" class="plan">
+          <label><span>SCOPE</span><textarea name="scope" rows="1" placeholder="合成环境、对象、时间窗与排除项"></textarea></label>
+          <label><span>BASELINE</span><textarea name="baseline" rows="1" placeholder="同口径的时长、成功率、资源等"></textarea></label>
+          <label><span>CHANGE</span><textarea name="change" rows="1" placeholder="一个有证据支撑的变量"></textarea></label>
+          <label><span>VALIDATION</span><textarea name="validation" rows="1" placeholder="成功阈值、观察窗口、正确性检查"></textarea></label>
+          <label><span>STOP CONDITION</span><textarea name="stop_condition" rows="1" placeholder="何时停止合成测试"></textarea></label>
+          <label><span>ROLLBACK</span><textarea name="rollback" rows="1" placeholder="恢复哪个配置、对象，如何确认"></textarea></label>
+          <button type="submit">SUBMIT PLAN</button>
+        </form>
+        <div id="plan-state" class="panel-state"></div>
+        <div class="checklist">
+          <div class="checklist-head">
+            <h3>PLAN CHECKLIST</h3>
+            <button id="finish" type="button" class="finish">END SESSION</button>
+          </div>
+          <div id="checklist"></div>
+        </div>
+        <div class="col-bottom">
+          <div id="safety-block" class="safety-block" hidden>
+            <h3>SAFETY LOG</h3>
+            <div id="safety" class="stack"></div>
+          </div>
+          <div id="review-lock" class="review-lock">提交完整计划或结束会话后解锁复盘。</div>
+          <section id="review" class="review" hidden>
+            <h3>REVIEW / 复盘</h3>
+            <div id="review-summary" class="review-summary"></div>
+            <div id="score" class="score"></div>
+            <div class="review-actions">
+              <button id="copy-review" type="button" class="finish">COPY REVIEW</button>
+              <span id="copy-state" class="copy-state"></span>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <footer>SHARD·RUNNER · SIMULATION CONSOLE</footer>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

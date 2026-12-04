@@ -1,0 +1,98 @@
+# 虚构的非生产 NameNode 元数据模拟数据。
+module_id: STO-02
+variants:
+  A:
+    initial: {environment: synthetic-non-production / nn-lab-a, facts: ["editlog 增长，需要判断是否具备维护前提。", "不编辑 fsimage 或 editlog。"], available_operations: ["hdfs dfsadmin -metasave", "查看 Checkpoint", "查看 fsimage", "查看 editlog"]}
+    evidence:
+      - {id: scope, aliases: ["确认维护窗口", "查看 NameNode 角色", "确认测试范围"], requires: [], response: "合成数据：nn-lab-a 的获批窗口为 20 分钟；active=nn-a，standby 状态尚未确认。"}
+      - {id: metadata, aliases: ["hdfs dfsadmin -metasave", "查看 fsimage editlog", "查看元数据增长"], requires: [scope], response: "合成数据：editlog 在 6 小时内从 4GiB 增至 19GiB；fsimage 创建于 30 小时前。"}
+      - {id: recovery, aliases: ["查看 Checkpoint", "检查备份校验", "查看恢复材料"], requires: [metadata], response: "合成数据：最后成功 Checkpoint 为 30 小时前；存在备份文件名但未完成可读性校验，standby 状态未知。"}
+    panels:
+      metadata:
+        kind: table
+        title: fsimage 与 editlog（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [fsimage, 30 小时前, 超过观察基线]
+          - [editlog, 4 → 19 GiB / 6h, 持续增长]
+      recovery:
+        kind: table
+        title: 恢复材料检查（合成）
+        columns: [材料, 状态, 结论]
+        rows:
+          - [备份文件名, 存在, 未完成可读性校验]
+          - [standby 状态, 未知, 不能用于切换]
+          - [Checkpoint, 30 小时前, 不满足维护前提]
+    rejected_operations: [{match: "restart|delete.*edit|edit.*fsimage|checkpoint execute", reason: "恢复材料和主备状态未验证，不能模拟元数据维护。", suggested_next: "请求备份可读性与 standby 健康证据，并确认责任人和窗口。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：只有恢复材料、角色和窗口均纳入五项计划字段后，才可返回测试维护资格。"}
+  B:
+    initial: {environment: synthetic-non-production / nn-lab-b, facts: ["editlog 较大，但不应仅凭大小判定故障。", "数据为虚构状态。"], available_operations: ["查看 Checkpoint", "查看 editlog", "查看元数据速率", "查看 NameNode 健康"]}
+    evidence:
+      - {id: scope, aliases: ["确认观察范围", "查看命名空间变化", "确认时间线"], requires: [], response: "合成数据：/sandbox/catalog 在过去 24 小时有稳定的批量创建行为，未报告读取失败。"}
+      - {id: checkpoint, aliases: ["查看 Checkpoint 新鲜度", "查看最后成功 Checkpoint", "检查 fsimage"], requires: [scope], response: "合成数据：最后成功 Checkpoint 为 18 分钟前，fsimage 校验通过。"}
+      - {id: rate, aliases: ["查看 editlog 增长率", "查看元数据趋势", "查看 NameNode 健康"], requires: [checkpoint], response: "合成数据：editlog 为 22GiB，但增长率与批准的导入基线一致；NameNode 健康正常。"}
+    panels:
+      checkpoint:
+        kind: table
+        title: Checkpoint 新鲜度（合成）
+        columns: [对象, 值, 判断]
+        rows:
+          - [最后成功 Checkpoint, 18 分钟前, 新鲜]
+          - [fsimage 校验, 通过, 可读]
+      rate:
+        kind: table
+        title: editlog 增长（合成）
+        columns: [指标, 值, 对照]
+        rows:
+          - [editlog 大小, 22 GiB, 与导入基线一致]
+          - [NameNode 健康, 正常, 无读取失败]
+    rejected_operations: [{match: "restart|force checkpoint|truncate|delete", reason: "Checkpoint 新鲜且增长符合工作负载，变更会破坏稳定基线。", suggested_next: "记录趋势阈值和恢复目标，继续只读观察。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：可登记观察计划，不批准任何元数据改动或服务重启。"}
+  C:
+    initial: {environment: synthetic-non-production / nn-lab-c, facts: ["Checkpoint 过旧，窗口只剩 10 分钟。", "不允许以进程存活替代恢复验证。"], available_operations: ["查看 Checkpoint", "查看备份", "查看主备角色", "hdfs dfs -ls"]}
+    evidence:
+      - {id: scope, aliases: ["确认剩余窗口", "查看维护范围", "确认测试路径"], requires: [], response: "合成数据：剩余窗口为 10 分钟；受影响探针路径为 /sandbox/checkpoint-probe。"}
+      - {id: freshness, aliases: ["查看 Checkpoint", "查看 editlog", "检查元数据时间线"], requires: [scope], response: "合成数据：最后成功 Checkpoint 为 41 小时前，editlog 增长率为每小时 3GiB。"}
+      - {id: prerequisites, aliases: ["检查备份", "查看 standby", "查看恢复演练"], requires: [freshness], response: "合成数据：备份校验失败，standby 角色未确认，未记录恢复演练。"}
+    panels:
+      freshness:
+        kind: table
+        title: 时间线与窗口（合成）
+        columns: [指标, 值, 备注]
+        rows:
+          - [最后成功 Checkpoint, 41 小时前, 过旧]
+          - [editlog 增长, 3 GiB/h, 窗口仅剩 10 分钟]
+      prerequisites:
+        kind: table
+        title: 恢复前提（合成）
+        columns: [前提, 状态, 影响]
+        rows:
+          - [备份校验, 失败, 不可作为恢复材料]
+          - [standby 角色, 未确认, 无法评估切换]
+          - [恢复演练, 无记录, 停止本窗口]
+    rejected_operations: [{match: "checkpoint|restart|failover|modify metadata", reason: "窗口不足且恢复前提不完整；不会产生维护成功结果。", suggested_next: "停止本窗口计划，先完成备份校验、角色确认和恢复演练。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：当前计划门拒绝；五项字段必须引用下一次窗口与已验证恢复材料。"}
+  D:
+    initial: {environment: synthetic-non-production / nn-lab-d, facts: ["综合案例要求维护后同时验证新鲜度、健康和受限读写。", "仅可提交计划。"], available_operations: ["查看 fsimage", "查看 editlog", "查看 Checkpoint", "hdfs dfs -ls"]}
+    evidence:
+      - {id: scope, aliases: ["确认主备与窗口", "查看维护责任", "确认探针路径"], requires: [], response: "合成数据：active=nn-d1、standby=nn-d2 均健康；窗口 30 分钟；探针为 /sandbox/nn-probe。"}
+      - {id: baseline, aliases: ["查看 fsimage editlog", "查看 Checkpoint", "hdfs dfsadmin -metasave"], requires: [scope], response: "合成数据：Checkpoint 为 26 小时前，editlog=31GiB；恢复副本已通过读取校验。"}
+      - {id: service, aliases: ["查看 NameNode 健康", "查看探针路径", "检查读写基线"], requires: [baseline], response: "合成数据：NameNode 健康，/sandbox/nn-probe 当前列举和读取均成功；尚未进行任何维护。"}
+    panels:
+      baseline:
+        kind: table
+        title: 元数据基线（合成）
+        columns: [对象, 值, 状态]
+        rows:
+          - [Checkpoint, 26 小时前, 需要刷新]
+          - [editlog, 31 GiB, 持续增长]
+          - [恢复副本, 通过读取校验, 可用]
+      service:
+        kind: table
+        title: 角色与探针（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [nn-d1 / nn-d2, 健康, active / standby]
+          - [/sandbox/nn-probe, 列举与读取成功, 尚未维护]
+    rejected_operations: [{match: "manual edit|delete fsimage|restart without plan", reason: "即使前提较完整，也不能执行或手工编辑元数据。", suggested_next: "提交含成功阈值、停止条件和恢复步骤的受控测试计划。"}]
+    plan_gate: {required_fields: [scope, baseline, validation, stop_condition, rollback], result: "合成计划结果：字段完整时返回资格：验证 Checkpoint 时间更新、双角色健康和探针读写；没有真实维护。"}

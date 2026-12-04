@@ -1,0 +1,100 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-08
+variants:
+  A:
+    initial: {environment: 合成非生产环境 / operator-lab-a, facts: ["虚构 CR 在测试 namespace 排队。", "run ID 已分配。"], available_operations: [查看 namespace, 查看 CR Pod, 查看 scheduler event]}
+    evidence:
+      - {id: scope, aliases: [确认 namespace 与 run ID, 查看 RBAC], requires: [], response: "合成 namespace compute-test-a，run-a，RBAC 仅允许该 namespace。"}
+      - {id: resources, aliases: [查看 requests limits, 查看 quota], requires: [scope], response: "合成 CR 请求 6 CPU/12Gi，namespace 配额余量仅 4 CPU。"}
+      - {id: schedule, aliases: [查看 scheduler event, 查看 Pod 状态], requires: [scope, resources], response: "合成 Pod Pending，事件为 Insufficient cpu。"}
+    panels:
+      resources:
+        kind: table
+        title: 资源与配额（合成）
+        columns: [对象, 请求, 配额余量]
+        rows:
+          - [CR run-a, 6 CPU / 12 Gi, "-"]
+          - [namespace compute-test-a, "-", 4 CPU]
+      schedule:
+        kind: table
+        title: 调度事件（合成）
+        columns: [对象, 状态, 事件]
+        rows:
+          - [Pod, Pending, Insufficient cpu]
+    rejected_operations:
+      - {match: "跨 namespace|提高配额|部署真实 CR", reason: "范围与资源边界禁止跨 namespace 或执行真实部署。", suggested_next: "计算合成资源乘积并提出受配额限制的单变量计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：允许仅调整测试 CR 请求，须验证调度、上限和对象清理。"}
+  B:
+    initial: {environment: 合成非生产环境 / operator-lab-b, facts: ["虚构自动扩缩缺少最大值。", "没有创建真实对象。"], available_operations: [查看 autoscaling, 查看 requests limits, 查看 quota]}
+    evidence:
+      - {id: scope, aliases: [确认 run ID 和 namespace, 查看 CR 范围], requires: [], response: "合成 run-b 仅属于 compute-test-b。"}
+      - {id: scaling, aliases: [查看 autoscaling min max, 查看弹性配置], requires: [scope], response: "合成最小并发为 1，最大并发未定义。"}
+      - {id: quota, aliases: [查看 quota, 查看资源乘积], requires: [scope, scaling], response: "合成每 Pod 2 CPU；无最大值可能超过 20 CPU 测试配额。"}
+    panels:
+      scaling:
+        kind: table
+        title: 自动扩缩配置（合成）
+        columns: [对象, 值, 风险]
+        rows:
+          - [最小并发, "1", 正常]
+          - [最大并发, 未定义, 无上限]
+          - [每 Pod 资源, 2 CPU, 可超配额]
+      quota:
+        kind: table
+        title: 测试配额（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [测试配额, 20 CPU, 硬上限]
+          - [run-b, 未创建对象, 仅计划]
+    rejected_operations:
+      - {match: "无上限扩缩|生产 namespace|创建 Pod", reason: "弹性必须受资源上限约束，且只允许查询合成状态。", suggested_next: "提出设置合成最大并发并验证配额的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：必须定义 min/max、总资源上限和清理清单才可通过。"}
+  C:
+    initial: {environment: 合成非生产环境 / operator-lab-c, facts: ["虚构作业已完成但对象未清理。", "仅可审查对象状态。"], available_operations: [查看 CR, 查看 Pod, 查看 cleanup]}
+    evidence:
+      - {id: scope, aliases: [确认 run ID, 查看对象清单], requires: [], response: "合成 run-c 产生 1 个 CR、3 个 Pod 和 1 个 ConfigMap。"}
+      - {id: state, aliases: [查看 CR Pod 状态, 查看完成状态], requires: [scope], response: "合成 CR Completed，Pod 已终止，ConfigMap 仍存在。"}
+      - {id: cleanup, aliases: [查看 cleanup 记录, 查看 RBAC], requires: [scope, state], response: "合成清理记录缺少 ConfigMap；RBAC 可见性仅限测试 namespace。"}
+    panels:
+      state:
+        kind: table
+        title: 对象状态（合成）
+        columns: [对象, 数量, 状态]
+        rows:
+          - [CR, "1", Completed]
+          - [Pod, "3", 已终止]
+          - [ConfigMap, "1", 仍存在]
+      cleanup:
+        kind: table
+        title: 清理账本（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [清理记录, 缺少 ConfigMap, 不完整]
+          - [RBAC, 仅测试 namespace, 正常]
+    rejected_operations:
+      - {match: "删除对象|强制清理|跨范围清理", reason: "当前任务是定义可验证清理路径，不能执行删除。", suggested_next: "提交列出全部 run-c 对象与回滚条件的合成清理计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：只有清单、验证查询和停止条件齐全时才返回清理资格。"}
+  D:
+    initial: {environment: 合成非生产环境 / operator-lab-d, facts: ["虚构 Pod 反复重启。", "资源配置需先只读核对。"], available_operations: [查看 Pod, 查看 events, 查看 requests limits]}
+    evidence:
+      - {id: scope, aliases: [确认测试 namespace 和 run ID, 界定 Pod], requires: [], response: "合成 compute-test-d 中仅 run-d 的 driver Pod 受审查。"}
+      - {id: pod, aliases: [查看 Pod 状态, 查看重启次数], requires: [scope], response: "合成 driver Pod 重启 4 次，状态 CrashLoopBackOff。"}
+      - {id: config, aliases: [查看 events 和限制, 查看 requests limits], requires: [scope, pod], response: "合成事件为内存限制触发；limit 1Gi，request 512Mi。"}
+    panels:
+      pod:
+        kind: table
+        title: Pod 状态（合成）
+        columns: [对象, 状态, 重启次数]
+        rows:
+          - [driver Pod, CrashLoopBackOff, "4"]
+      config:
+        kind: table
+        title: 资源与事件（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [limit, 1 Gi, 触发内存限制]
+          - [request, 512 Mi, 固定]
+          - [事件, 内存限制触发, 待单变量验证]
+    rejected_operations:
+      - {match: "删除 Pod|无限制加内存|真实 kubectl", reason: "不能通过执行资源变更代替有边界的测试。", suggested_next: "提交仅改变一个合成内存 limit 并固定 request 的计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可验证重启次数、调度与配额，并要求恢复原资源定义。"}

@@ -1,0 +1,102 @@
+# 虚构、非生产证据；别名仅表示只读查询意图。
+module_id: CMP-05
+variants:
+  A:
+    initial: {environment: 合成非生产环境 / kyuubi-lab-a, facts: ["两个虚构租户共享测试集群。", "未改变会话配置。"], available_operations: [查看用户组, 查看 session, 查看 engine]}
+    evidence:
+      - {id: scope, aliases: [确认测试租户范围, 查看用户组映射], requires: [], response: "合成 tenant-a 与 tenant-b 均为批准测试组。"}
+      - {id: sessions, aliases: [查看 Kyuubi session, 查看 engine 路由], requires: [scope], response: "合成两租户被路由到同一共享 engine。"}
+      - {id: impact, aliases: [查看队列和资源, 查看租户影响], requires: [scope, sessions], response: "合成 tenant-a 占用 90% executor，tenant-b 排队 14 分钟。"}
+    panels:
+      sessions:
+        kind: table
+        title: 租户与会话（合成）
+        columns: [租户, 路由, 会话]
+        rows:
+          - [tenant-a, shared-engine, session-a1]
+          - [tenant-b, shared-engine, session-b1]
+      impact:
+        kind: table
+        title: 资源竞争（合成）
+        columns: [租户, Executor 占比, 排队]
+        rows:
+          - [tenant-a, "90%", "0"]
+          - [tenant-b, "10%", 14 分钟]
+    rejected_operations:
+      - {match: "无限制共享|杀会话|真实租户", reason: "会损害另一租户且不允许操作真实会话。", suggested_next: "查看合成 requests、limits 和队列快照。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可测试一个会话隔离或资源上限变量并验证双租户行为。"}
+  B:
+    initial: {environment: 合成非生产环境 / kyuubi-lab-b, facts: ["虚构组映射错误。", "审计记录可读。"], available_operations: [查看 group, 查看 audit, 查看 session]}
+    evidence:
+      - {id: scope, aliases: [界定用户与组, 查看测试身份], requires: [], response: "合成 user-b 被映射到 demo-analyst，而非 demo-batch。"}
+      - {id: audit, aliases: [查看审计, 查看 session 创建], requires: [scope], response: "合成审计显示 session 使用 analyst 队列创建。"}
+      - {id: queue, aliases: [查看队列资源, 查看 engine 配额], requires: [scope, audit], response: "合成 analyst 队列上限 2 executor，batch 队列上限 8。"}
+    panels:
+      audit:
+        kind: table
+        title: 身份映射与审计（合成）
+        columns: [对象, 值, 备注]
+        rows:
+          - [user-b 映射, demo-analyst, 非 demo-batch]
+          - [session 队列, analyst, 由映射决定]
+          - [审计记录, 可读, 可核对]
+      queue:
+        kind: table
+        title: 队列上限（合成）
+        columns: [队列, 上限, 备注]
+        rows:
+          - [analyst, 2 executor, 当前命中]
+          - [batch, 8 executor, 未使用]
+    rejected_operations:
+      - {match: "编辑真实身份|提升权限|共享凭据", reason: "身份和权限变更超出合成、最小权限范围。", suggested_next: "提出仅针对合成映射的可回滚验证计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：可验证一条映射修正，需检查队列、审计和恢复原映射。"}
+  C:
+    initial: {environment: 合成非生产环境 / kyuubi-lab-c, facts: ["虚构 engine 泄漏资源。", "测试会话已结束。"], available_operations: [查看 engine, 查看 session 状态, 查看资源快照]}
+    evidence:
+      - {id: scope, aliases: [确认 engine 范围, 查看测试会话], requires: [], response: "合成 engine-c 仅关联 run-c 的两个测试 session。"}
+      - {id: lifecycle, aliases: [查看 session 状态, 查看 engine 生命周期], requires: [scope], response: "合成 session 已关闭 20 分钟，engine 仍保留 4 executor。"}
+      - {id: resource, aliases: [查看资源限制, 查看配额], requires: [scope, lifecycle], response: "合成 engine 未配置空闲回收阈值，配额未被越界。"}
+    panels:
+      lifecycle:
+        kind: table
+        title: Engine 生命周期（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [测试 session, 已关闭 20 分钟, run-c]
+          - [engine-c, 保留 4 executor, 未回收]
+          - [空闲回收阈值, 未配置, 待验证项]
+      resource:
+        kind: table
+        title: 配额检查（合成）
+        columns: [指标, 值, 判断]
+        rows:
+          - [配额越界, 无, 正常]
+          - [测试 session, "2", 范围受限]
+          - [影响对象, engine-c, 单一 engine]
+    rejected_operations:
+      - {match: "强杀 engine|删除真实资源|跨租户清理", reason: "强制清理会绕过生命周期验证并可能影响其他范围。", suggested_next: "查看合成空闲回收配置与审计快照。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：仅可测试一个空闲回收边界，并验证不影响另一测试租户。"}
+  D:
+    initial: {environment: 合成非生产环境 / kyuubi-lab-d, facts: ["虚构竞争负载需验证隔离。", "资源边界尚未确认。"], available_operations: [查看队列, 查看 request limit, 查看审计]}
+    evidence:
+      - {id: scope, aliases: [确认两租户和 run ID, 界定负载], requires: [], response: "合成 run-d 同时运行 analyst 与 batch 测试负载。"}
+      - {id: limits, aliases: [查看 requests limits, 查看 quota], requires: [scope], response: "合成 analyst 为 2 executor，batch 为 6 executor，均有明确上限。"}
+      - {id: outcome, aliases: [查看队列延迟, 查看审计隔离], requires: [scope, limits], response: "合成 analyst 完成时间稳定；batch 未取得 analyst 资源。"}
+    panels:
+      limits:
+        kind: table
+        title: 租户上限（合成）
+        columns: [租户, 上限, 负载]
+        rows:
+          - [analyst, 2 executor, 竞争负载]
+          - [batch, 6 executor, 竞争负载]
+      outcome:
+        kind: table
+        title: 隔离结果（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [analyst 完成时间, 稳定, 未受影响]
+          - [batch 占用 analyst 资源, 无, 隔离有效]
+    rejected_operations:
+      - {match: "取消配额|牺牲其他租户|生产队列", reason: "隔离目标不能通过移除边界实现。", suggested_next: "提交保持总配额不变的单变量合成计划。"}
+    plan_gate: {required_fields: [scope, baseline, change, validation, stop_condition, rollback], result: "合成结果：需验证隔离、上限和原参数恢复才可通过。"}

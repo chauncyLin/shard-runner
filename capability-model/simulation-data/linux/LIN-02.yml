@@ -1,0 +1,160 @@
+# 虚构的非生产模拟数据。别名仅按意图匹配；不会执行任何操作。
+module_id: LIN-02
+variants:
+  A:
+    initial:
+      environment: synthetic-non-production / net-lab-a
+      facts: ["虚构的客户端 192.0.2.10 连接 api-lab:8443 超时。", "所有地址和输出仅供文档说明。"]
+      available_operations: [ss, systemctl_status, journalctl, tcpdump]
+    evidence:
+      - id: scope
+        aliases: ["确认客户端、服务器、端口和窗口", "界定超时范围", "识别端点"]
+        requires: []
+        response: "模拟数据：client=192.0.2.10，server=192.0.2.20，TCP/8443，window=14:00-14:05。"
+      - id: listener
+        aliases: ["ss -lntp", "检查监听器", "检查绑定地址"]
+        requires: [scope]
+        response: "模拟数据：demo-api 仅监听 127.0.0.1:8443，未监听 192.0.2.20:8443。"
+      - id: service
+        aliases: ["systemctl status demo-api", "journalctl -u demo-api", "服务状态"]
+        requires: [scope]
+        response: "模拟数据：服务处于 active；启动日志显示 bind=127.0.0.1。"
+    panels:
+      listener:
+        kind: table
+        title: 监听地址（合成）
+        columns: [对象, 值, 状态]
+        rows:
+          - [demo-api, 127.0.0.1:8443, 已监听]
+          - [192.0.2.20:8443, 未监听, 与客户端目标不符]
+      service:
+        kind: table
+        title: 服务状态（合成）
+        columns: [对象, 状态, 日志]
+        rows:
+          - [demo-api, active, bind=127.0.0.1]
+    rejected_operations:
+      - match: "firewall.*add|systemctl restart|tcpdump(?!.*host.*port.*-c)"
+        reason: "修改规则或重启无法证明绑定故障；无界抓包缺少范围限制。"
+        suggested_next: "记录绑定配置，并提交仅限测试实验室的修正计划。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "模拟计划结果：命名端点、基线超时、验证、停止和回滚后，可模拟从 loopback 到实验室地址的绑定修正。"
+  B:
+    initial:
+      environment: synthetic-non-production / net-lab-b
+      facts: ["虚构的 TCP/8443 超时在一个获批准测试客户端上间歇发生。", "实际上不会运行任何抓包。"]
+      available_operations: [ss, tcpdump, firewall_cmd, journalctl]
+    evidence:
+      - id: scope
+        aliases: ["界定抓包范围", "客户端、服务器、端口和持续时间", "确认网络五元组"]
+        requires: []
+        response: "模拟数据：获批准的抓包范围是主机 192.0.2.10、端口 8443、接口 lab0，持续 60 秒。"
+      - id: server_capture
+        aliases: ["tcpdump host 192.0.2.10 port 8443 -c 20", "有界 SYN 抓包", "检查服务器数据包"]
+        requires: [scope]
+        response: "模拟数据：在 60 秒窗口内，服务器 lab0 未收到 SYN 数据包。"
+      - id: listener
+        aliases: ["ss -lntp", "检查服务监听器", "检查 8443"]
+        requires: [scope]
+        response: "模拟数据：demo-api 正确监听 192.0.2.20:8443。"
+    panels:
+      server_capture:
+        kind: table
+        title: 有界抓包（合成）
+        columns: [范围, 结果, 判断]
+        rows:
+          - [192.0.2.10:8443 / lab0 / 60s, 未收到 SYN, 服务器侧无入站]
+      listener:
+        kind: table
+        title: 监听器（合成）
+        columns: [对象, 状态, 备注]
+        rows:
+          - [demo-api, 192.0.2.20:8443, 监听正确]
+    rejected_operations:
+      - match: 'tcpdump(?!.*192\.0\.2\.10.*8443)|firewall.*add'
+        reason: "无限制抓包会暴露无关流量，且修改防火墙规则为时过早。"
+        suggested_next: "在客户端路径比较同一有界五元组，或以只读方式检查现有实验室规则。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "模拟计划结果：只有记录路径责任方和回滚规则后，才可提出源特定的测试规则方案。"
+  C:
+    initial:
+      environment: synthetic-non-production / net-lab-c
+      facts: ["虚构的客户端出现类似超时的用户症状，但 TCP 连接可能已完成。"]
+      available_operations: [tcpdump, ss, journalctl, systemctl_status]
+    evidence:
+      - id: scope
+        aliases: ["确认端点窗口", "界定请求范围", "识别 API 五元组"]
+        requires: []
+        response: "模拟数据：请求路径是 14:00-14:05 期间的 192.0.2.10 -> 192.0.2.20:8443。"
+      - id: handshake
+        aliases: ["tcpdump host 192.0.2.10 port 8443 -c 30", "检查握手", "有界数据包证据"]
+        requires: [scope]
+        response: "模拟数据：SYN、SYN-ACK、ACK 和 HTTP 请求均已完成；服务器在 3 秒后返回 HTTP 504。"
+      - id: application
+        aliases: ["journalctl -u demo-api", "检查应用日志", "服务日志"]
+        requires: [scope]
+        response: "模拟数据：demo-api 在相同时间戳记录了上游 catalog-lab 超时。"
+    panels:
+      handshake:
+        kind: table
+        title: 握手与应用（合成）
+        columns: [阶段, 结果, 备注]
+        rows:
+          - [SYN / SYN-ACK / ACK, 完成, 网络可达]
+          - [HTTP 请求, 已送达, 连接建立]
+          - [HTTP 504, 3 秒后返回, 应用层错误]
+      application:
+        kind: table
+        title: 应用日志（合成）
+        columns: [对象, 事件, 判断]
+        rows:
+          - [demo-api, 上游 catalog-lab 超时, 非网络路径根因]
+    rejected_operations:
+      - match: "flush|restart|firewall.*add"
+        reason: "网络控制变更无法解决已完成的握手，且可能掩盖应用依赖症状。"
+        suggested_next: "请求有界的上游依赖状态，或说明网络路径不是当前根因。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "模拟计划结果：不批准网络规则实验；计划门返回依赖调查移交。"
+  D:
+    initial:
+      environment: synthetic-non-production / net-lab-d
+      facts: ["虚构的评审：3 秒服务超时需要端点、监听器、握手和应用证据。"]
+      available_operations: [ss, tcpdump, journalctl, firewall_cmd]
+    evidence:
+      - id: scope
+        aliases: ["评审网络范围", "客户端、服务器、端口和时间窗口", "确认五元组"]
+        requires: []
+        response: "模拟数据：评审范围为 192.0.2.10 到 192.0.2.20 TCP/8443、lab0，持续 60 秒。"
+      - id: socket
+        aliases: ["ss -lntp", "检查监听器", "监听器证据"]
+        requires: [scope]
+        response: "模拟数据：服务绑定到正确的实验室地址和端口。"
+      - id: packet_and_log
+        aliases: ["有界 tcpdump", "journalctl -u demo-api", "关联数据包和日志"]
+        requires: [scope]
+        response: "模拟数据：握手完成，且 API 返回 504，与上游超时相关。"
+    panels:
+      socket:
+        kind: table
+        title: 监听器与路径（合成）
+        columns: [对象, 结果, 判断]
+        rows:
+          - [监听地址与端口, 正确, 非绑定问题]
+          - [有界抓包, 握手完成, 网络可达]
+      packet_and_log:
+        kind: table
+        title: 证据链（合成）
+        columns: [证据, 结果, 判断]
+        rows:
+          - [HTTP 504, 3 秒后返回, 应用依赖超时]
+          - [API 日志, 上游超时, 网络规则非根因]
+    rejected_operations:
+      - match: "tcpdump(?!.*host.*port)|disable firewall|restart"
+        reason: "评审必须保留有界观测，不能使用破坏性操作进行诊断。"
+        suggested_next: "记录完整的网络证据链，并使用单独界定范围的上游检查。"
+    plan_gate:
+      required_fields: [scope, baseline, validation, stop_condition, rollback]
+      result: "模拟计划结果：已接受的评审结论是，现有证据不支持防火墙变更。"
